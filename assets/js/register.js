@@ -75,6 +75,7 @@ async function RegisterForTheEvent(event) {
 	var ready = CheckForMissingFields();
 	var new_user_ids = {'driver1':'', 'driver2':''};
 	var entered = false;
+	var closed_message = ''; // set when the event's registration was turned off after this page loaded
 
 	if (ready) {
 		if (create_account == 'yes') {
@@ -110,6 +111,8 @@ async function RegisterForTheEvent(event) {
 				} else if (driver1_results[0] === "duplicate") {
 				    alert(driver1_results[1]);
 				    console.log(driver1_results[1]);
+				} else if (driver1_results[0] === "closed") {
+				    closed_message = driver1_results[1];
 				} else {
 					console.log('driver1 failure');
 				}
@@ -119,7 +122,7 @@ async function RegisterForTheEvent(event) {
 			})
 		
 		var additional_guest = document.getElementById('info_field_driver1_additional_guest').checked;
-		if (additional_guest) {
+		if (additional_guest && !closed_message) {
 			console.log('checking on driver 2');
 			var role = $("#driver_two_role_selection_container").attr('role');
 		        await EnterUserToParticipantDatabase('driver2', role, event_id)
@@ -163,6 +166,10 @@ async function RegisterForTheEvent(event) {
             UpdateUserAttendedEvents(event_id, new_user_ids);
 				
 		} 
+		else if (closed_message) {
+			$("#event_registration_results_text").html('<p>' + $('<div>').text(closed_message).html() + '</p>');
+			alert(closed_message);
+		}
 		else {
 			alert('database entry failed');
 		}
@@ -765,6 +772,36 @@ function ReactToDriverTwoRoleSelection() {
 	console.log ("ReactToDriverTwoRoleSelection : No change in base reg needed.");
 	}		
   }  
+}
+
+/* -------------------------------------------------------------------------------------------------------- */
+/* Function:	ReactToSavedCarSelection																	*/
+/* Description:	A logged-in registrant with more than one car saved on their account picks one from the		*/
+/*              "Your car" list (driver1_container.php). This fills in the car boxes below it the same way	*/
+/*              as choosing them by hand - they can still be changed.										*/
+/* -------------------------------------------------------------------------------------------------------- */
+$(document).on('change', '#saved_car_selection_driver1', ReactToSavedCarSelection);
+
+function ReactToSavedCarSelection() {
+	var car = {};
+	try {
+		car = JSON.parse($(this).find('option:selected').attr('car') || '{}');
+	} catch (e) {
+		return;
+	}
+	var generation_select = $("#nsx_gen_response_gen_selection_driver1");
+	if (car.car_make !== undefined) {
+		generation_select.val('Other');
+		ReactToGenerationSelection.call(generation_select[0]);
+		$("#nsx_gen_response_driver1_other_make").val(car.car_make || '');
+		$("#nsx_gen_response_driver1_other_model").val(car.car_model || '');
+		$("#nsx_gen_response_driver1_other_year").val(car.car_year || '');
+	} else {
+		generation_select.val(parseInt(car.car_year, 10) <= 2016 ? 'First_Generation' : 'Second_Generation');
+		ReactToGenerationSelection.call(generation_select[0]); // fills the Year list for that generation
+		$("#nsx_gen_select_driver1_nsx_year").val(String(car.car_year || ''));
+		$("#nsx_gen_select_driver1_nsx_color").val(car.car_color || '');
+	}
 }
 
 /* -------------------------------------------------------------------------------------------------------- */

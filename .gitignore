@@ -23,6 +23,9 @@ Thumbs.db
 # Hotel pictures uploaded through Add / Edit Hotels and Local Attractions - created on the server
 /events/*/images/attractions/
 
+# Sponsor pictures uploaded through Add / Edit Sponsors - created on the server
+/events/*/images/sponsors/
+
 # Banner images uploaded through Edit Event Settings - created on the server
 /events/*/images/banners/banner_*
 

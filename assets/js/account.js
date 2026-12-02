@@ -103,52 +103,400 @@ function HandleAccountManagementActionClick(event) {
 
 // -------------------------------------------------------------------------------------
 // Function: 	RenderMyAccountInformation
-// Description: This function renders the user information for a signed in user.
+// Description: This function renders the signed in user's Account Information page -
+//              their editable profile and the Change Password form (RenderUserAccount-
+//              Information in ACCOUNTManagement.php) - and wires up its buttons. The
+//              server only ever shows and saves the logged-in user's own account.
 // -------------------------------------------------------------------------------------
 function RenderMyAccountInformation() {
-    var user_id = $("#session_information").attr('info_one');
-    var email = $("#session_information").attr('info_two');    
-    console.log('Entered RenderMyAccountInformation() with user_id = '+user_id+' and email = '+email+'');
-
 	$.ajax({
 	    url: 'ACCOUNTManagement.php',
 	    type: 'POST',
-	    data: {method: 'RenderUserAccountInformation', user_id:user_id, email:email},
+	    data: {method: 'RenderUserAccountInformation'},
 	    success: function(data) {
-	  	  console.log('Call to RenderMyAccountInformation');
-	  	  results = eval(data);
+	  	  var results = MyAccountResults(data);
           if (results[0] == 'Pass') {
             $("#main_content_container").html(results[1]);
+            $("#my_account_cars").on('change', '.my_account_car_generation', ReactToMyAccountCarChoice)
+                                 .on('click', '.my_account_remove_car', RemoveMyAccountCar);
+            $("#my_account_add_car").on('click', AddMyAccountCar);
+            NumberMyAccountCars();
+            $("#save_my_account_button").on('click', SaveMyAccountInformation);
+            $("#change_my_password_button").on('click', ChangeMyPassword);
           } else {
-            console.log('fail');
+            $("#main_content_container").html('<p>' + EscapeMyAccountText((results[1] || []).join(' ') || 'Your account information could not be loaded.') + '</p>');
           }
-	    },	
-	  });		
+	    },
+	    error: function() {
+	      $("#main_content_container").html('<p>Your account information could not be loaded. Please reload the page.</p>');
+	    }
+	  });
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	SaveMyAccountInformation
+// Description: This function sends the Account Information form (profile fields, car
+//              and shared information choices) to SaveMyAccountInformation and shows
+//              the result above the Save button.
+// -------------------------------------------------------------------------------------
+function SaveMyAccountInformation(event) {
+    event.preventDefault();
+    var button = $(this);
+    if (button.hasClass('disabled')) {
+        return;
+    }
+    var data = {method: 'SaveMyAccountInformation'};
+    $("#my_account_form [db_key]").each(function() {
+        data['settings[' + $(this).attr('db_key') + ']'] = $(this).val() || '';
+    });
+    $("#my_account_cars .my_account_car").each(function(i) {
+        var car = $(this);
+        data['cars[' + i + '][generation]'] = car.find('.my_account_car_generation').val() || '';
+        data['cars[' + i + '][year]'] = car.find('.my_account_car_year').val() || '';
+        data['cars[' + i + '][color]'] = car.find('.my_account_car_color').val() || '';
+        data['cars[' + i + '][make]'] = car.find('.my_account_car_other_make').val() || '';
+        data['cars[' + i + '][model]'] = car.find('.my_account_car_other_model').val() || '';
+        data['cars[' + i + '][other_year]'] = car.find('.my_account_car_other_year').val() || '';
+    });
+    $("#my_account_form .my_account_shared").each(function() {
+        data['shared[' + $(this).attr('key') + ']'] = this.checked ? 'yes' : 'no';
+    });
+
+    button.addClass('disabled').text('Saving...');
+    $.ajax({
+        url: 'ACCOUNTManagement.php',
+        type: 'POST',
+        data: data,
+        success: function(response) {
+            var results = MyAccountResults(response);
+            if (results[0] == 'Pass') {
+                ShowMyAccountMessages("#my_account_messages", [results[1]], false);
+            } else {
+                ShowMyAccountMessages("#my_account_messages", results[1] || ['Your account information could not be saved.'], true);
+            }
+        },
+        error: function() {
+            ShowMyAccountMessages("#my_account_messages", ['Your account information could not be saved. Please try again.'], true);
+        },
+        complete: function() {
+            button.removeClass('disabled').text('Save Account Information');
+        }
+    });
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	ChangeMyPassword
+// Description: This function sends the Change Password form to ChangeMyPassword. The
+//              password boxes are cleared once it's changed.
+// -------------------------------------------------------------------------------------
+function ChangeMyPassword(event) {
+    event.preventDefault();
+    var button = $(this);
+    if (button.hasClass('disabled')) {
+        return;
+    }
+    var current_password = $("#my_account_password_current").val();
+    var new_password = $("#my_account_password_new").val();
+    var confirm_password = $("#my_account_password_confirm").val();
+    if (new_password !== confirm_password) {
+        ShowMyAccountMessages("#my_account_password_messages", ["The new password and its confirmation don't match."], true);
+        return;
+    }
+
+    button.addClass('disabled').text('Changing...');
+    $.ajax({
+        url: 'ACCOUNTManagement.php',
+        type: 'POST',
+        data: {method: 'ChangeMyPassword', current_password: current_password, new_password: new_password, confirm_password: confirm_password},
+        success: function(response) {
+            var results = MyAccountResults(response);
+            if (results[0] == 'Pass') {
+                $("#my_account_password_form input[type=password]").val('');
+                ShowMyAccountMessages("#my_account_password_messages", [results[1]], false);
+            } else {
+                ShowMyAccountMessages("#my_account_password_messages", results[1] || ['Your password could not be changed.'], true);
+            }
+        },
+        error: function() {
+            ShowMyAccountMessages("#my_account_password_messages", ['Your password could not be changed. Please try again.'], true);
+        },
+        complete: function() {
+            button.removeClass('disabled').text('Change Password');
+        }
+    });
+}
+
+var MY_ACCOUNT_MAX_CARS = 10; // keep in step with ACCOUNTManagement.php
+
+// -------------------------------------------------------------------------------------
+// Function: 	AddMyAccountCar
+// Description: This function adds an empty car to the Your Cars list, from the
+//              template the page came with. Each car gets its own number in its ids
+//              (never reused on this page) so register.js can work on it alone.
+// -------------------------------------------------------------------------------------
+function AddMyAccountCar(event) {
+    event.preventDefault();
+    if ($("#my_account_cars .my_account_car").length >= MY_ACCOUNT_MAX_CARS) {
+        return;
+    }
+    var n = parseInt($(this).attr('next_car'), 10) || 0;
+    $(this).attr('next_car', n + 1);
+    var html = $("#my_account_car_template").html().split('__N__').join(String(n));
+    $("#my_account_cars").append(html);
+    NumberMyAccountCars();
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	RemoveMyAccountCar
+// Description: This function takes a car off the list (saved when the form is saved).
+// -------------------------------------------------------------------------------------
+function RemoveMyAccountCar(event) {
+    event.preventDefault();
+    $(this).closest('.my_account_car').remove();
+    NumberMyAccountCars();
+}
+
+var MY_ACCOUNT_NSX_YEARS = {First_Generation: [1991, 2005], Second_Generation: [2017, 2022]}; // keep in step with ACCOUNTManagement.php
+
+// -------------------------------------------------------------------------------------
+// Function: 	ReactToMyAccountCarChoice
+// Description: This function reacts to a car's choice on the Account Information page.
+//              An NSX generation fills that car's Year list and shows Year and Color;
+//              Not an NSX shows Make, Model and Year. Its own function, rather than
+//              ReactToGenerationSelection, because register.js and this file each
+//              define one of those and this file's only works on driver1.
+// -------------------------------------------------------------------------------------
+function ReactToMyAccountCarChoice() {
+    var car = $(this).closest('.my_account_car');
+    var generation = $(this).val();
+    var years = MY_ACCOUNT_NSX_YEARS[generation];
+
+    car.find('.generation_choice').removeClass('active');
+    if (years) {
+        var year_select = car.find('.my_account_car_year');
+        var current = year_select.val();
+        year_select.empty().append('<option value="" disabled hidden>Year</option>');
+        for (var year = years[0]; year <= years[1]; year++) {
+            year_select.append($('<option>').val(String(year)).text(year));
+        }
+        year_select.val(current && year_select.find('option[value="' + current + '"]').length ? current : '');
+        car.find('.my_account_car_year, .my_account_car_color').closest('.generation_choice').addClass('active');
+        $(this).attr('current_choice', 'nsx');
+    } else if (generation === 'Other') {
+        car.find('[class*="my_account_car_other_"]').closest('.generation_choice').addClass('active');
+        $(this).attr('current_choice', 'other');
+    }
+}
+
+// Titles each car (Car 1 is the one registration fills in) and shows / hides the
+// "No cars listed" note and the Add a Car button
+function NumberMyAccountCars() {
+    var cars = $("#my_account_cars .my_account_car");
+    cars.each(function(i) {
+        $(this).find('.my_account_car_title').text('Car ' + (i + 1) + (i === 0 ? ' (used when you register)' : ''));
+    });
+    $("#my_account_no_cars").toggle(cars.length === 0);
+    $("#my_account_add_car").toggle(cars.length < MY_ACCOUNT_MAX_CARS);
+}
+
+// The endpoint's JSON reply ([status, payload]) - jQuery may or may not have parsed it already
+function MyAccountResults(data) {
+    if (typeof data !== 'string') {
+        return data || [];
+    }
+    try {
+        return JSON.parse(data);
+    } catch (e) {
+        return ['Fail', ['Something went wrong. Please try again.']];
+    }
+}
+
+// Shows a list of messages (errors or a success note) in the given box - styled like Edit Event Settings
+function ShowMyAccountMessages(selector, messages, is_error) {
+    if (!Array.isArray(messages)) {
+        messages = [messages];
+    }
+    var html = '<ul class="' + (is_error ? 'event_settings_error' : 'event_settings_success') + '">';
+    for (var i = 0; i < messages.length; i++) {
+        html += '<li>' + EscapeMyAccountText(messages[i]) + '</li>';
+    }
+    html += '</ul>';
+    $(selector).html(html);
+}
+
+function EscapeMyAccountText(text) {
+    return $('<div>').text(text).html();
 }
 
 // -------------------------------------------------------------------------------------
 // Function: 	RenderMyAccountAttending
-// Description: This function renders the user information for a signed in user.
+// Description: This function renders the Events You've Registered For tab - the
+//              signed in user's upcoming and past registrations (RenderMyRegistrations
+//              in MyRegistrations.php), with View Confirmation and Edit buttons.
 // -------------------------------------------------------------------------------------
 function RenderMyAccountAttending() {
-    var user_id = $("#session_information").attr('info_one');
-    var email = $("#session_information").attr('info_two');    
-    console.log('Entered RenderMyAccountAttending() with user_id = '+user_id+' and email = '+email+'');
+    MyRegistrationsRequest({method: 'RenderMyRegistrations'}, function(html) {
+        $("#main_content_container").html(html);
+        $("#main_content_container .my_registration_view").on('click', function(event) {
+            event.preventDefault();
+            RenderMyRegistrationConfirmation($(this).attr('event_id'));
+        });
+        $("#main_content_container .my_registration_edit").on('click', function(event) {
+            event.preventDefault();
+            RenderMyRegistrationEdit($(this).attr('participant_id'));
+        });
+    });
+}
 
-	$.ajax({
-	    url: 'ACCOUNTManagement.php',
-	    type: 'POST',
-	    data: {method: 'RenderMyAccountAttending', user_id:user_id, email:email},
-	    success: function(data) {
-	  	  console.log(data);
-	  	  results = eval(data);
-          if (results[0] == 'Pass') {
-            $("#main_content_container").html(results[1]);
-          } else {
-            console.log('fail');
-          }
-	    },	
-	  });		
+// A copy of the confirmation for the user's registration(s) for an event
+function RenderMyRegistrationConfirmation(event_id) {
+    MyRegistrationsRequest({method: 'RenderMyRegistrationConfirmation', event_id: event_id}, function(html) {
+        $("#main_content_container").html(html);
+        BindMyRegistrationsBack();
+        window.scrollTo(0, 0);
+    });
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	RenderMyRegistrationEdit
+// Description: This function shows the edit form for one person on the user's
+//              registration and wires it up: the car choice, the "fill in from a saved
+//              car" list, the total preview (UpdateEditBalancePreview, shared with the
+//              admins' Edit Information) and Save Changes.
+// -------------------------------------------------------------------------------------
+function RenderMyRegistrationEdit(participant_id) {
+    MyRegistrationsRequest({method: 'RenderMyRegistrationEdit', participant_id: participant_id}, function(html) {
+        $("#main_content_container").html(html);
+        BindMyRegistrationsBack();
+        $("#my_reg_car").on('change', '.my_account_car_generation', ReactToMyAccountCarChoice);
+        $("#my_reg_saved_car").on('change', FillMyRegistrationCar);
+        $("#edit_registration_type").on('change', UpdateEditBalancePreview);
+        $('[id^="info_checkbox_field_driver1_"], [id^="info_question_select_field_driver1_"]').on('change', UpdateEditBalancePreview);
+        UpdateEditBalancePreview();
+        $("#save_my_registration_button").on('click', SaveMyRegistration);
+        window.scrollTo(0, 0);
+    });
+}
+
+// Fills the car boxes from the saved car picked in "Fill in from one of your saved cars"
+function FillMyRegistrationCar() {
+    var car = {};
+    try {
+        car = JSON.parse($(this).find('option:selected').attr('car') || '{}');
+    } catch (e) {
+        return;
+    }
+    var box = $("#my_reg_car .my_account_car");
+    var generation = box.find('.my_account_car_generation');
+    if (car.car_make !== undefined) {
+        generation.val('Other');
+        ReactToMyAccountCarChoice.call(generation[0]);
+        box.find('.my_account_car_other_make').val(car.car_make || '');
+        box.find('.my_account_car_other_model').val(car.car_model || '');
+        box.find('.my_account_car_other_year').val(car.car_year || '');
+    } else if (car.car_year) {
+        generation.val(parseInt(car.car_year, 10) <= 2016 ? 'First_Generation' : 'Second_Generation');
+        ReactToMyAccountCarChoice.call(generation[0]);
+        box.find('.my_account_car_year').val(String(car.car_year));
+        box.find('.my_account_car_color').val(car.car_color || '');
+    }
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	SaveMyRegistration
+// Description: This function sends the edit form to SaveMyRegistration. On success
+//              it shows the result and the updated confirmation (which is also
+//              emailed); problems are listed above the Save button.
+// -------------------------------------------------------------------------------------
+function SaveMyRegistration(event) {
+    event.preventDefault();
+    var button = $(this);
+    if (button.hasClass('disabled')) {
+        return;
+    }
+    var form = $("#my_registration_form");
+    var data = {method: 'SaveMyRegistration', participant_id: form.attr('participant_id')};
+    form.find('.my_reg_field').each(function() {
+        data[$(this).attr('key')] = $(this).val() || '';
+    });
+    var car = form.find('#my_reg_car .my_account_car');
+    if (car.length) {  // riders and children have no car on the form
+        data.car_generation = car.find('.my_account_car_generation').val() || '';
+        if (data.car_generation === 'Other') {
+            data.car_make = car.find('.my_account_car_other_make').val() || '';
+            data.car_model = car.find('.my_account_car_other_model').val() || '';
+            data.car_year = car.find('.my_account_car_other_year').val() || '';
+        } else {
+            data.car_year = car.find('.my_account_car_year').val() || '';
+            data.car_color = car.find('.my_account_car_color').val() || '';
+        }
+    }
+    if ($("#edit_registration_type").length) {
+        data.registration_type = $("#edit_registration_type").val() || '';
+    }
+    $('[id^="info_checkbox_field_driver1_"]').each(function() {
+        data['answers[' + $(this).attr('key') + ']'] = this.checked ? 'yes' : 'no';
+    });
+    $('[id^="info_question_select_field_driver1_"]').each(function() {
+        data['answers[' + $(this).attr('key') + ']'] = $(this).val() || '';
+    });
+
+    button.addClass('disabled').text('Saving...');
+    $.ajax({
+        url: 'MyRegistrations.php',
+        type: 'POST',
+        data: data,
+        success: function(response) {
+            var results = MyAccountResults(response);
+            if (results[0] == 'Pass' && results[1].html) {
+                $("#main_content_container").html('<a href="#" class="button my_registrations_back" style="margin-bottom:1em;">Back to Your Events</a>'
+                    + '<div id="my_registration_messages" class="event_settings_messages"></div>' + results[1].html);
+                ShowMyAccountMessages("#my_registration_messages", [results[1].message], false);
+                BindMyRegistrationsBack();
+                window.scrollTo(0, 0);
+            } else if (results[0] == 'Pass') {
+                ShowMyAccountMessages("#my_registration_messages", [results[1].message], false);
+            } else {
+                ShowMyAccountMessages("#my_registration_messages", results[1] || ['Your changes could not be saved.'], true);
+            }
+        },
+        error: function() {
+            ShowMyAccountMessages("#my_registration_messages", ['Your changes could not be saved. Please try again.'], true);
+        },
+        complete: function() {
+            button.removeClass('disabled').text('Save Changes');
+        }
+    });
+}
+
+// Back to Your Events buttons on the confirmation and edit views
+function BindMyRegistrationsBack() {
+    $("#main_content_container .my_registrations_back").on('click', function(event) {
+        event.preventDefault();
+        RenderMyAccountAttending();
+    });
+}
+
+// Posts to MyRegistrations.php and hands the HTML of a 'Pass' to done; shows a 'Fail'
+function MyRegistrationsRequest(data, done) {
+    $.ajax({
+        url: 'MyRegistrations.php',
+        type: 'POST',
+        data: data,
+        success: function(response) {
+            var results = MyAccountResults(response);
+            if (results[0] == 'Pass') {
+                done(results[1]);
+            } else {
+                $("#main_content_container").html('<p>' + EscapeMyAccountText([].concat(results[1] || ['Something went wrong.']).join(' ')) + '</p>'
+                    + '<a href="#" class="button my_registrations_back">Back to Your Events</a>');
+                BindMyRegistrationsBack();
+            }
+        },
+        error: function() {
+            $("#main_content_container").html('<p>This could not be loaded. Please reload the page and try again.</p>');
+        }
+    });
 }
 
 // -------------------------------------------------------------------------------------
