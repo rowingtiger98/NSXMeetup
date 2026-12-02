@@ -91,16 +91,40 @@ function MyRegistrationUpcoming(array $event) {
 /*              two is saved straight after driver one, and driver one's    */
 /*              Traveling_With then reads "<name> as a passenger" (whatever */
 /*              driver two's role - see EnterUserToParticipantDatabase in   */
-/*              register.js); a rider's reads "Riding with <name>".         */
+/*              register.js); a rider's reads "Riding with <name>". Newer   */
+/*              ones (and passengers admins add later) carry the link in    */
+/*              Participant_Registered_With instead.                        */
 /* Returns:     array of [driver one row, driver two row or null]           */
 /* ************************************************************************ */
 function MyRegistrationParties(array $rows) {
+    /* The link saved with the second person (Participant_Registered_With) - always used when there */
+    $by_id = [];
+    foreach ($rows as $row) {
+        $by_id[(int)$row['Participant_ID']] = $row;
+    }
+    $partner = [];  // driver one's ID => the second person's row
+    $linked = [];   // second people already placed
+    foreach ($rows as $row) {
+        $driver_id = (int)($row['Participant_Registered_With'] ?? 0);
+        if ($driver_id > 0 && isset($by_id[$driver_id]) && !isset($partner[$driver_id])) {
+            $partner[$driver_id] = $row;
+            $linked[(int)$row['Participant_ID']] = true;
+        }
+    }
+
     $parties = [];
-    for ($i = 0; $i < count($rows); $i++) {
+    $count = count($rows);
+    for ($i = 0; $i < $count; $i++) {
         $driver1 = $rows[$i];
-        $driver2 = null;
+        $id = (int)$driver1['Participant_ID'];
+        if (isset($linked[$id])) {
+            continue;  // shown with the person who registered them
+        }
+        $driver2 = $partner[$id] ?? null;
         $next = $rows[$i + 1] ?? null;
-        if ($next && (int)$next['Participant_ID'] === (int)$driver1['Participant_ID'] + 1
+        // Older registrations have no link: the second person is the row straight after
+        if (!$driver2 && $next && !isset($linked[(int)$next['Participant_ID']]) && empty($next['Participant_Registered_With'])
+            && (int)$next['Participant_ID'] === $id + 1
             && (preg_match('/ as a passenger$/i', trim((string)$driver1['Participant_Traveling_With']))
                 || stripos((string)$next['Participant_Traveling_With'], 'Riding with') === 0)) {
             $driver2 = $next;

@@ -75,6 +75,24 @@ function VerifyUniqueUsername() {
 /* Returns:     Nothing                                        				*/
 /* ************************************************************************ */
 /* ************************************************************************ */
+/* Function:    RegistrationPartyDriverID                                   */
+/* Description: For the second person on a registration being saved: driver */
+/*              one's Participant_ID, for Participant_Registered_With (they */
+/*              were saved first, and remembered in this session by         */
+/*              RememberCheckoutParticipant). Null for driver one, or until */
+/*              the column has been added.                                  */
+/* Returns:     int|null                                                    */
+/* ************************************************************************ */
+function RegistrationPartyDriverID(PDO $pdo, $event_id, $new_registration) {
+    if ($new_registration || !ParticipantsHaveColumn($pdo, 'Participant_Registered_With')) {
+        return null;
+    }
+    app_session_start();
+    $first = $_SESSION['checkout_participants'][(int)$event_id][0] ?? null;
+    return $first ? (int)$first : null;
+}
+
+/* ************************************************************************ */
 /* Function:    RegistrationAccountID                                       */
 /* Description: The account a registration being saved belongs to, for     */
 /*              nsx_meetup_participants.Participant_User_ID: the logged-in  */
@@ -86,15 +104,7 @@ function VerifyUniqueUsername() {
 /* Returns:     int|null                                                    */
 /* ************************************************************************ */
 function RegistrationAccountID(PDO $pdo) {
-    static $has_column = null;
-    if ($has_column === null) {
-        try {
-            $has_column = (bool)$pdo->query("SHOW COLUMNS FROM `nsx_meetup_participants` LIKE 'Participant_User_ID'")->fetch();
-        } catch (PDOException $e) {
-            $has_column = false;
-        }
-    }
-    if (!$has_column) {
+    if (!ParticipantsHaveColumn($pdo, 'Participant_User_ID')) {
         return null;
     }
     app_session_start();
@@ -394,27 +404,28 @@ function RenderPaymentInformation($driver1, $driver2, $event_id, $send_email = t
             $pay_later = '';
         }
 
-        /* Charges - worked out first, since the pay-later instructions show the total */
+        /* Charges - worked out first, since the pay-later instructions show the total. Someone already
+           paid is listed as Paid and isn't part of the total due or the processing fee (e.g. a passenger
+           added to a driver who has paid - AddPassenger.php). */
         $charges_html = '<table><tbody>';
-        $driver1_total = ($driver1_row['Participant_Balance_Due'] / 100);
-        $total_due =  $total_due + $driver1_total;
-   
-        $charges_html .= '<tr>';
-        $charges_html .= '<td>'.$driver1_row['Participant_Name'].'\'s Amount owned based on selected events attending:</td>';
-        $charges_html .= '<td style="text-align:right;">$'.number_format($driver1_total, 2).'</td>';
-        $charges_html .= '</tr>';
-
-        if ($driver2_row) {
-            $driver2_total = ($driver2_row['Participant_Balance_Due'] / 100);
+        $unpaid_cents = 0;
+        $anyone_paid = false;
+        foreach (array_filter([$driver1_row, $driver2_row]) as $person) {
+            $cents = (int)$person['Participant_Balance_Due'];
+            $paid = !empty($person['Participant_Balance_Paid']);
+            $anyone_paid = $anyone_paid || $paid;
+            if (!$paid) {
+                $unpaid_cents += $cents;
+            }
             $charges_html .= '<tr>';
-            $charges_html .= '<td>'.$driver2_row['Participant_Name'].'\'s Amount owned based on selected events attending:</td>';
-            $charges_html .= '<td style="text-align:right;">$'.number_format($driver2_total, 2).'</td>';
+            $charges_html .= '<td>'.$person['Participant_Name'].'\'s Amount owned based on selected events attending'.($paid ? ' (paid - thank you)' : '').':</td>';
+            $charges_html .= '<td style="text-align:right;">'.($paid ? '<s>$'.number_format($cents / 100, 2).'</s> Paid' : '$'.number_format($cents / 100, 2)).'</td>';
             $charges_html .= '</tr>';
-            $total_due = $total_due + $driver2_total;            
         }
+        $total_due = $unpaid_cents / 100;
 
         // The processing fee applies to every payment method (same math as the checkout page)
-        $service_fee = ProcessingFeeCents((int)round($total_due * 100), $row['EVENT_Processing_Percentage']) / 100;
+        $service_fee = ProcessingFeeCents($unpaid_cents, $row['EVENT_Processing_Percentage']) / 100;
         if ($service_fee > 0) {
             $charges_html .= '<tr>';
             $charges_html .= '<td>Processing Fee ('.FormatPercent($row['EVENT_Processing_Percentage']).'):</td>';
@@ -424,15 +435,16 @@ function RenderPaymentInformation($driver1, $driver2, $event_id, $send_email = t
         }
 
         $charges_html .= '<tr>';
-        $charges_html .= '<td style="color:#ffcc00;">Total Due for the event</td>';
+        $charges_html .= '<td style="color:#ffcc00;">'.($anyone_paid ? 'Total Still Due for the event' : 'Total Due for the event').'</td>';
         $charges_html .= '<td style="text-align:right;color:#ffcc00;font-weight:700;">$'.number_format($total_due, 2).'</td>';
         $charges_html .= '</tr>';
         $charges_html .= '</tbody></table>'; 
 
         /* Payment instructions */
-        if ($pay_later !== '') {
+        if ($pay_later !== '' && $total_due > 0) {
             $output_html = '<h3>Payment Instructions</h3>';
-            $output_html .= RenderPayLaterInstructions($pay_later, $row, array_filter([$driver1_row, $driver2_row]), (int)round($total_due * 100));
+            $still_owing = array_filter([$driver1_row, $driver2_row], function ($person) { return $person && empty($person['Participant_Balance_Paid']); });
+            $output_html .= RenderPayLaterInstructions($pay_later, $row, $still_owing, (int)round($total_due * 100));
             $output_html .= '<h3>Charges Information</h3>';
         } elseif ($row['EVENT_PayPal_Description'] != '') {
             $output_html = '<h3>Payment Instructions</h3>';
@@ -1066,6 +1078,13 @@ function EnterDriverInformation() {
 	$check_result = PreparedQuery($conn, "SELECT * from `nsx_meetup_participants` WHERE `Participant_Name` = ? AND `Participant_Email` = ? AND `Event_ID` = ?", [$safe_name, $email, (int)$event_id]);
 	if($check_result->num_rows > 0) {
         $results[] =  'duplicate';
+        // Driver one wasn't saved, so the people remembered for this event belong to an earlier registration
+        // from this browser - forget them, or the second person (saved next) would be linked to that one
+        // (RegistrationPartyDriverID) and could be paid for at checkout with it
+        if (($_POST['new_registration'] ?? '') === 'yes') {
+            app_session_start();
+            unset($_SESSION['checkout_participants'][(int)$event_id]);
+        }
 	    $results[] =  'It appears that '.htmlspecialchars($name, ENT_QUOTES).' has already registered for this event using email address '.htmlspecialchars($email, ENT_QUOTES).'. If this is not correct, please contact us at general_information@nsxmeetup.com and we will resolve the issue.';
         closeDB($conn);
 	} else {
@@ -1082,7 +1101,8 @@ function EnterDriverInformation() {
 		$safe_display_name = str_replace("'", "\'", $display_name);		
 		$dbh = Create_SQL_PHP_DataObject('kirbypar_nsx_meetup');
 		$account_id = RegistrationAccountID($dbh);  // the account managing this registration (My Account > Events You've Registered For)
-		$insert_query = "INSERT INTO `nsx_meetup_participants` (`Event_ID`, `Participant_Name`, `Participant_Display_Name`, `Participant_Confirmation_Number`, `Participant_Address`, `Participant_City`, `Participant_State`, `Participant_Zip`, `Participant_Email`, `Participant_Cell`, `Participant_Is_NSX`, `Participant_Role`,`Participant_Events_Attending`, `Participant_Car_Info`, `Participant_Traveling_With`,`Participant_Display_Attending`, `Participant_Car_Image`, `Participant_Shared_Information`, `Participant_Social_Information`, `Participant_Balance_Due`, `Participant_Wait_Listed`, `Participant_Registration_Type`".($account_id ? ", `Participant_User_ID`" : "").") VALUES (:event_id, :safe_name, :safe_display_name, :confirmation_number, :street, :city, :state, :zip, :email, :cell, :is_nsx, :role, :rider_choices, :car_dict, :travel_with, :post_attend, :car_image, :shared_information, :social_information, :balance, :wait_listed, :registration_type".($account_id ? ", :user_id" : "").")";
+		$party_driver_id = RegistrationPartyDriverID($dbh, $event_id, ($_POST['new_registration'] ?? '') === 'yes');  // keeps the pair together
+		$insert_query = "INSERT INTO `nsx_meetup_participants` (`Event_ID`, `Participant_Name`, `Participant_Display_Name`, `Participant_Confirmation_Number`, `Participant_Address`, `Participant_City`, `Participant_State`, `Participant_Zip`, `Participant_Email`, `Participant_Cell`, `Participant_Is_NSX`, `Participant_Role`,`Participant_Events_Attending`, `Participant_Car_Info`, `Participant_Traveling_With`,`Participant_Display_Attending`, `Participant_Car_Image`, `Participant_Shared_Information`, `Participant_Social_Information`, `Participant_Balance_Due`, `Participant_Wait_Listed`, `Participant_Registration_Type`".($account_id ? ", `Participant_User_ID`" : "").($party_driver_id ? ", `Participant_Registered_With`" : "").") VALUES (:event_id, :safe_name, :safe_display_name, :confirmation_number, :street, :city, :state, :zip, :email, :cell, :is_nsx, :role, :rider_choices, :car_dict, :travel_with, :post_attend, :car_image, :shared_information, :social_information, :balance, :wait_listed, :registration_type".($account_id ? ", :user_id" : "").($party_driver_id ? ", :registered_with" : "").")";
 		$sth = $dbh->prepare($insert_query);
         $sth->bindParam(':event_id', $event_id);
 		$sth->bindParam(':safe_name', $safe_name);
@@ -1108,6 +1128,9 @@ function EnterDriverInformation() {
         $sth->bindValue(':registration_type', $registration_type, ($registration_type === null) ? PDO::PARAM_NULL : PDO::PARAM_INT);
         if ($account_id) {
             $sth->bindValue(':user_id', $account_id, PDO::PARAM_INT);
+        }
+        if ($party_driver_id) {
+            $sth->bindValue(':registered_with', $party_driver_id, PDO::PARAM_INT);
         }
 		try {
 			$dbh->beginTransaction();

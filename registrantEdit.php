@@ -30,10 +30,12 @@ const NSX_COLORS = ['red','white','black','blue','orange','gray','silver','yello
 /*              any of the event's types (or none); a registrant editing    */
 /*              their own registration only the enabled ones, or the one    */
 /*              they already have.                                          */
-/* Inputs:      $for_registrant - true on the registrant's My Account page  */
+/* Inputs:      $for_registrant - true on the registrant's My Account page, */
+/*              $note - text under it in place of the usual note (e.g. for */
+/*              a passenger being added - AddPassenger.php)                 */
 /* Returns:     HTML                                                        */
 /* ************************************************************************ */
-function RenderEditRegistrationType($event_id, array $participant, $for_registrant = false) {
+function RenderEditRegistrationType($event_id, array $participant, $for_registrant = false, $note = null) {
     $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
     $pdo = Create_SQL_PHP_DataObject(DB_NAME);
     $stmt = $pdo->prepare('SELECT EVENT_Collect_Payments FROM nsx_meetup_events WHERE EVENT_ID = ?');
@@ -71,7 +73,9 @@ function RenderEditRegistrationType($event_id, array $participant, $for_registra
     $output_html .= '      <p id="edit_balance_preview" class="edit_balance_preview">$'.number_format($balance / 100, 2).'</p>';
     $output_html .= '    </div>';
     $output_html .= '  </div>';
-    if ($for_registrant) {
+    if ($note !== null) {
+        $output_html .= '  <p id="edit_balance_note" class="edit_balance_note">'.$h($note).'</p>';
+    } elseif ($for_registrant) {
         $output_html .= '  <p id="edit_balance_note" class="edit_balance_note">Your total is the registration type\'s cost plus any paid options you choose below (before any processing fee). '
                        .'If it changes, the event organizers are told so they can collect or refund the difference.</p>';
     } else {
@@ -162,9 +166,16 @@ function RenderEditSelectQuestion($data, $current_selections) {
     /* Driver One */
     $output_html .= '    <td id="question_driver1" class="table_driver active">';
     $output_html .= '        <select id="info_question_select_field_driver1_'.$data['QUESTION_Label'].'" accounting="'.($data['QUESTION_Add_To_Basket']?"yes":"no").'" cost="'.(float)$data['QUESTION_Amount'].'" driver="driver1" key="'.$data['QUESTION_Label'].'" name="driver1_'.$data['QUESTION_Label'].'" start_value="'.htmlspecialchars((string)($current_selections[$data['QUESTION_Label']] ?? ''), ENT_QUOTES).'" desc="'.htmlspecialchars((string)$data['QUESTION_Description'], ENT_QUOTES).'">';
-    $output_html .= '            <option value="" disabled >'.htmlspecialchars((string)$data['QUESTION_Select_Default_Text'], ENT_QUOTES).'</option>';
+    // No answer yet (or one that's no longer a choice) shows the "choose" text, selected and meaning no answer.
+    // It used to be disabled and unselected, so the browser showed - and an edit then saved and charged for -
+    // the first choice instead.
+    $current = (string)($current_selections[$data['QUESTION_Label']] ?? '');
+    $answered = false;
+    foreach ($choices as $key => $value) {
+        $answered = $answered || ((string)$key === $current || $value === $current);
+    }
+    $output_html .= '            <option value=""'.($answered ? '' : ' selected').'>'.htmlspecialchars((string)$data['QUESTION_Select_Default_Text'], ENT_QUOTES).'</option>';
     foreach($choices as $key => $value) {
-        $current = (string)($current_selections[$data['QUESTION_Label']] ?? '');
         $selected_text = ((string)$key === $current || $value === $current) ? " selected" : "";  // stored as the key (older ones as the text)
         $output_html .= '<option value="'.htmlspecialchars((string)$key, ENT_QUOTES).'"'.$selected_text.'>'.htmlspecialchars((string)$value, ENT_QUOTES).'</option>';
     }

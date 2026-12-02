@@ -1141,9 +1141,121 @@ function RenderParticipantInformation(event_id, participant_id, collect_payment,
         RenderBackButton(back_button_action, event_id);
 
 		document.querySelector('[id="edit_participant_information_button"]').onclick = RenderEditParticipantInformation;
+		LoadAddPassengerButton(event_id, participant_id, collect_payment);
 
 	  }
 	});	
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	LoadAddPassengerButton
+// Description: Adds the Add Passenger button under Edit Information when a passenger
+//              can be added to this registrant - someone driving with no second person
+//              yet (RenderAddPassengerButton in AddPassenger.php decides).
+// -------------------------------------------------------------------------------------
+function LoadAddPassengerButton(event_id, participant_id, collect_payment) {
+	$.ajax({
+		url: 'AddPassenger.php',
+		type: 'POST',
+		data: {method: 'RenderAddPassengerButton', event_id: event_id, participant_id: participant_id},
+		success: function(response) {
+			var results = MyAccountResults(response);
+			if (results[0] == 'Pass' && results[1]) {
+				$("#edit_participant_information_button").after(results[1]);
+				$("#add_passenger_button").on('click', function(event) {
+					event.preventDefault();
+					RenderAddPassengerForm(event_id, participant_id, collect_payment);
+				});
+			}
+		}
+	});
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	RenderAddPassengerForm
+// Description: Shows the Add Passenger form (RenderAddPassenger in AddPassenger.php):
+//              passenger or child, contact details, registration type and the event's
+//              questions, with the balance preview shared with Edit Information.
+// -------------------------------------------------------------------------------------
+function RenderAddPassengerForm(event_id, participant_id, collect_payment) {
+	$.ajax({
+		url: 'AddPassenger.php',
+		type: 'POST',
+		data: {method: 'RenderAddPassenger', event_id: event_id, participant_id: participant_id},
+		success: function(response) {
+			var results = MyAccountResults(response);
+			if (results[0] != 'Pass') {
+				RenderParticipantInformation(event_id, participant_id, collect_payment, []);
+				alert([].concat(results[1] || ['The passenger form could not be loaded.']).join(' '));
+				return;
+			}
+			$("#main_content_container").html(results[1]);
+			$("#add_passenger_same_address").on('change', function() {
+				var box = $(this);
+				['street', 'city', 'state', 'zip'].forEach(function(key) {
+					$("#add_passenger_" + key).val(box.is(':checked') ? box.attr(key) : '').prop('readonly', box.is(':checked'));
+				});
+			});
+			$("#edit_registration_type").on('change', UpdateEditBalancePreview);
+			$('[id^="info_checkbox_field_driver1_"], [id^="info_question_select_field_driver1_"]').on('change', UpdateEditBalancePreview);
+			UpdateEditBalancePreview();
+			$("#save_add_passenger_button").on('click', function(event) {
+				event.preventDefault();
+				SaveAddPassenger($(this), event_id, participant_id, collect_payment);
+			});
+			$("#cancel_add_passenger_button").on('click', function(event) {
+				event.preventDefault();
+				RenderParticipantInformation(event_id, participant_id, collect_payment, []);
+			});
+			window.scrollTo(0, 0);
+		}
+	});
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	SaveAddPassenger
+// Description: Sends the Add Passenger form to SaveAddPassenger. On success, goes back
+//              to the driver's page with what happened (balance, email sent).
+// -------------------------------------------------------------------------------------
+function SaveAddPassenger(button, event_id, participant_id, collect_payment) {
+	if (button.hasClass('disabled')) {
+		return;
+	}
+	var data = {method: 'SaveAddPassenger', event_id: event_id, participant_id: participant_id,
+	            role: $('input[name="add_passenger_role"]:checked').val() || ''};
+	$("#add_passenger_form .add_passenger_field").each(function() {
+		data[$(this).attr('key')] = $(this).val() || '';
+	});
+	if ($("#edit_registration_type").length) {
+		data.registration_type = $("#edit_registration_type").val() || '';
+	}
+	$('[id^="info_checkbox_field_driver1_"]').each(function() {
+		data['answers[' + $(this).attr('key') + ']'] = this.checked ? 'yes' : 'no';
+	});
+	$('[id^="info_question_select_field_driver1_"]').each(function() {
+		data['answers[' + $(this).attr('key') + ']'] = $(this).val() || '';
+	});
+
+	button.addClass('disabled').text('Adding...');
+	$.ajax({
+		url: 'AddPassenger.php',
+		type: 'POST',
+		data: data,
+		success: function(response) {
+			var results = MyAccountResults(response);
+			if (results[0] == 'Pass') {
+				RenderParticipantInformation(event_id, participant_id, collect_payment, [].concat(results[1]));
+			} else {
+				ShowEditParticipantMessages([].concat(results[1] || ['The passenger could not be added.']), true);
+			}
+		},
+		error: function() {
+			ShowEditParticipantMessages(['The passenger could not be added. Please try again.'], true);
+		},
+		complete: function() {
+			button.removeClass('disabled').text('Add Passenger');
+		}
+	});
 }
 
 

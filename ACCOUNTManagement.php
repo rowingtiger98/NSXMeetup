@@ -1191,13 +1191,16 @@ function NewRenderFindEditRegistration() {
             $stmt->execute([$event_id]);
             $regtype_names = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 
-            // Registration order (oldest first) - the second person on a registration is saved straight after
-            // the first, so a driver and their passenger are on consecutive rows. The # column sorts back to it.
-            $user_query = sprintf("SELECT * FROM `nsx_meetup_participants` WHERE `Participant_ID` IN (%s) ORDER BY `Participant_ID`", implode(',', $participant_ids));
+            // Registration order (oldest first), with the second person on a registration straight after the
+            // person who registered them (Participant_Registered_With - e.g. a passenger an admin added later,
+            // AddPassenger.php). The # column sorts back to this order.
+            $grouped = ParticipantsHaveColumn(Create_SQL_PHP_DataObject(DB_NAME), 'Participant_Registered_With');
+            $user_query = sprintf("SELECT * FROM `nsx_meetup_participants` WHERE `Participant_ID` IN (%s) ORDER BY %s", implode(',', $participant_ids),
+                                  $grouped ? "COALESCE(NULLIF(`Participant_Registered_With`, 0), `Participant_ID`), `Participant_ID`" : "`Participant_ID`");
             $user_result = $link->query($user_query);
             $output_html .= '<div class="table-wrapper">';
             $output_html .= '<table id="participant_checkin_table" class="alt rider_checkin_table registrant_table"><thead><tr>';
-            $output_html .= '<th data-sort="int" class="registrant_center" title="Registration number - click to sort by registration order">#</th><th data-sort="string">Registrant (click to sort)</th><th data-sort="string">Registration Type</th><th data-sort="string">Paying With</th><th data-sort="string">Payment Status</th><th class="registrant_center">Received</th><th class="registrant_center">Delete</th>';
+            $output_html .= '<th data-sort="float" class="registrant_center" title="Registration number - click to sort by registration order">#</th><th data-sort="string">Registrant (click to sort)</th><th data-sort="string">Registration Type</th><th data-sort="string">Paying With</th><th data-sort="string">Payment Status</th><th class="registrant_center">Received</th><th class="registrant_center">Delete</th>';
             $output_html .= '</tr></thead><tbody>';
             while ($part_row = mysqli_fetch_assoc($user_result)) {
                 $id = (int)$part_row['Participant_ID'];
@@ -1210,7 +1213,10 @@ function NewRenderFindEditRegistration() {
                 // or a rider's "Riding with <Name>" (anything else, e.g. N/A, isn't shown)
                 $travel_with = trim((string)$part_row['Participant_Traveling_With']);
                 $show_travel_with = preg_match('/^riding with \S|\S as a passenger$/i', $travel_with);
-                $output_html .= '<td class="registrant_center registrant_number">'.$id.'</td>';
+                // Sorts as the list is ordered: the driver's number, then their second person just after
+                $group = (int)($part_row['Participant_Registered_With'] ?? 0);
+                $order = $group > 0 ? $group.'.5' : $id.'.0';
+                $output_html .= '<td class="registrant_center registrant_number" data-sort-value="'.$order.'">'.$id.'</td>';
                 $output_html .= '<td class="registrant_name_cell" data-sort-value="'.$h($part_row['Participant_Name']).'">';
                 $output_html .= '<a href="#" class="registrant_view_icon" title="View / edit this registration" '.$view_attributes.'><span class="icon solid fa-search"></span></a> ';
                 $output_html .= '<span id="edit_find_participant_link" class="edit_find_column" '.$view_attributes.'>'.$h($part_row['Participant_Name']).' ('.$h($part_row['Participant_Role']).')</span>';
