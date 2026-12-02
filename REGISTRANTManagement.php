@@ -56,34 +56,123 @@ function RegistrantPostedParticipant(array $event) {
 }
 
 /* ************************************************************************ */
+/* Function:    RegistrantParty                                             */
+/* Description: Who a registrant was registered with, among the event's    */
+/*              registrants: the driver who registered them, or the second  */
+/*              person they registered. Uses Participant_Registered_With    */
+/*              when it's set (AddPassenger.php / newer registrations);     */
+/*              older pairs were saved one after the other, with driver     */
+/*              one's Traveling_With reading "<second person> as a          */
+/*              passenger".                                                 */
+/* Returns:     ['driver' => row|null, 'second' => row|null]                */
+/* ************************************************************************ */
+function RegistrantParty(PDO $pdo, array $event, array $row) {
+    $listed = array_map('intval', array_filter(array_map('trim', explode(',', (string)$event['EVENT_Participants'])), 'strlen'));
+    $fetch = function ($id) use ($pdo, $listed) {
+        if (!in_array((int)$id, $listed, true)) {
+            return null;
+        }
+        $stmt = $pdo->prepare('SELECT * FROM nsx_meetup_participants WHERE Participant_ID = ?');
+        $stmt->execute([(int)$id]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    };
+    // Names were once saved with ' as \' - compare without that
+    $names_second = function ($driver, $second) {
+        return strcasecmp(stripslashes(trim((string)$driver['Participant_Traveling_With'])), stripslashes(trim((string)$second['Participant_Name'])).' as a passenger') === 0;
+    };
+    $id = (int)$row['Participant_ID'];
+    $linked = ParticipantsHaveColumn($pdo, 'Participant_Registered_With');
+
+    /* The driver who registered them */
+    $driver = null;
+    if ($linked && !empty($row['Participant_Registered_With'])) {
+        $driver = $fetch($row['Participant_Registered_With']);
+    } elseif (($previous = $fetch($id - 1)) && $names_second($previous, $row)) {
+        $driver = $previous;
+    }
+
+    /* The second person they registered */
+    $second = null;
+    if (!$driver) {
+        if ($linked) {
+            $stmt = $pdo->prepare('SELECT Participant_ID FROM nsx_meetup_participants WHERE Participant_Registered_With = ? ORDER BY Participant_ID LIMIT 1');
+            $stmt->execute([$id]);
+            $second_id = $stmt->fetchColumn();
+            $second = $second_id !== false ? $fetch($second_id) : null;
+        }
+        if (!$second && ($next = $fetch($id + 1)) && empty($next['Participant_Registered_With']) && $names_second($row, $next)) {
+            $second = $next;
+        }
+    }
+    return ['driver' => $driver, 'second' => $second];
+}
+
+/* ************************************************************************ */
 /* Function:    DeleteRegistrant                                            */
 /* Description: Deletes one of the posted event's registrants and takes     */
 /*              them off the event's participant list (EVENT_Participants). */
-/* Returns:     JSON ['Pass', message] or ['Fail', [messages]]              */
+/*              - A passenger (or child): their driver's Traveling_With     */
+/*                becomes N/A, and the driver's history notes the removal   */
+/*                and the change to what's due (or the refund owed, if the  */
+/*                passenger had paid).                                      */
+/*              - A driver with a passenger (or child): the passenger is    */
+/*                deleted too, but only once the admin has confirmed it -   */
+/*                without confirm_passenger = the passenger's ID the        */
+/*                answer is 'Confirm', naming them. A second person driving */
+/*                their own car isn't deleted, just unlinked.               */
+/* Returns:     JSON ['Pass', {message, removed: [ids], unlinked: id|null}],*/
+/*              ['Confirm', {message, passenger_id}] or ['Fail', [messages]]*/
 /* ************************************************************************ */
 function DeleteRegistrant() {
     list($pdo, $event) = EventAdminLoadEvent();
     RegistrantCheckCSRF();
 
     $participant_id = RegistrantPostedParticipant($event);
+    $stmt = $pdo->prepare('SELECT * FROM nsx_meetup_participants WHERE Participant_ID = ?');
+    $stmt->execute([$participant_id]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        EventAdminRespond('Fail', ['That registration could not be found. Reload the page and try again.']);
+    }
+    $party = RegistrantParty($pdo, $event, $row);
+    $driver = $party['driver'];   // set when deleting a second person
+    $second = $party['second'];   // set when deleting the person who registered them
+    $passenger = ($second && in_array($second['Participant_Role'], ['riding', 'child'], true)) ? $second : null;
+    $collect = !empty($event['EVENT_Collect_Payments']);
+    $money = function ($cents) { return '$'.number_format((int)$cents / 100, 2); };
+    $unpaid = function ($person) { return empty($person['Participant_Balance_Paid']) ? (int)$person['Participant_Balance_Due'] : 0; };
+
+    /* Deleting a driver deletes their passenger too - only once the admin has confirmed it */
+    if ($passenger && (int)($_POST['confirm_passenger'] ?? 0) !== (int)$passenger['Participant_ID']) {
+        $paid_note = ($collect && !empty($passenger['Participant_Balance_Paid']) && (int)$passenger['Participant_Balance_Due'] > 0)
+            ? ' '.$passenger['Participant_Name'].' has paid '.$money($passenger['Participant_Balance_Due']).', which would need refunding.' : '';
+        EventAdminRespond('Confirm', [
+            'message'      => $row['Participant_Name'].' has a '.($passenger['Participant_Role'] === 'child' ? 'child' : 'passenger').' on their registration, '.$passenger['Participant_Name']
+                             .'. Deleting '.$row['Participant_Name'].' also deletes '.$passenger['Participant_Name'].'.'.$paid_note,
+            'passenger_id' => (int)$passenger['Participant_ID'],
+        ]);
+    }
+    $delete_ids = $passenger ? [$participant_id, (int)$passenger['Participant_ID']] : [$participant_id];
 
     try {
         $pdo->beginTransaction();
-
-        $stmt = $pdo->prepare('SELECT Participant_Name FROM nsx_meetup_participants WHERE Participant_ID = ?');
-        $stmt->execute([$participant_id]);
-        $name = $stmt->fetchColumn();
-
-        $pdo->prepare('DELETE FROM nsx_meetup_participants WHERE Participant_ID = ?')->execute([$participant_id]);
+        $placeholders = implode(',', array_fill(0, count($delete_ids), '?'));
+        $pdo->prepare('DELETE FROM nsx_meetup_participants WHERE Participant_ID IN ('.$placeholders.')')->execute($delete_ids);
 
         // Re-read the list inside the transaction, so a registration made meanwhile isn't lost
         $stmt = $pdo->prepare('SELECT EVENT_Participants FROM nsx_meetup_events WHERE EVENT_ID = ?');
         $stmt->execute([$event['EVENT_ID']]);
-        $remaining = array_filter(array_map('trim', explode(',', (string)$stmt->fetchColumn())), function ($id) use ($participant_id) {
-            return $id !== '' && (int)$id !== $participant_id;
+        $remaining = array_filter(array_map('trim', explode(',', (string)$stmt->fetchColumn())), function ($id) use ($delete_ids) {
+            return $id !== '' && !in_array((int)$id, $delete_ids, true);
         });
         $pdo->prepare('UPDATE nsx_meetup_events SET EVENT_Participants = ? WHERE EVENT_ID = ?')->execute([implode(',', $remaining), $event['EVENT_ID']]);
 
+        if ($driver) {  // their driver no longer has anyone with them
+            $pdo->prepare("UPDATE nsx_meetup_participants SET Participant_Traveling_With = 'N/A' WHERE Participant_ID = ?")->execute([(int)$driver['Participant_ID']]);
+        }
+        if ($second && !$passenger && ParticipantsHaveColumn($pdo, 'Participant_Registered_With')) {  // a second driver, kept on their own
+            $pdo->prepare('UPDATE nsx_meetup_participants SET Participant_Registered_With = NULL WHERE Participant_ID = ?')->execute([(int)$second['Participant_ID']]);
+        }
         $pdo->commit();
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) {
@@ -93,7 +182,43 @@ function DeleteRegistrant() {
         EventAdminRespond('Fail', ['The registration could not be deleted. Please try again.']);
     }
 
-    EventAdminRespond('Pass', ($name !== false ? $name : 'The registrant').' has been deleted.');
+    $messages = [$passenger ? $row['Participant_Name'].' and '.$passenger['Participant_Name'].' have been deleted.' : $row['Participant_Name'].' has been deleted.'];
+    if ($driver) {
+        /* The driver's history: who was removed, and what that does to what's owed */
+        $changes = [
+            RegistrantHistoryChange('Traveling With', $driver['Participant_Traveling_With'], 'N/A'),
+            RegistrantHistoryChange(ucfirst($row['Participant_Role'] === 'child' ? 'child' : ($row['Participant_Role'] === 'driving' ? 'second driver' : 'passenger')), $row['Participant_Name'], '(removed)'),
+        ];
+        if ($collect) {
+            $before = $unpaid($driver) + $unpaid($row);
+            $after = $unpaid($driver);
+            $changes[] = RegistrantHistoryChange('Registration Still Due (before processing fee)', $money($before), $money($after));
+            if ($before !== $after) {
+                $messages[] = $driver['Participant_Name'].'\'s registration now has '.$money($after).' still due (was '.$money($before).').';
+            }
+            if (!empty($row['Participant_Balance_Paid']) && (int)$row['Participant_Balance_Due'] > 0) {
+                $changes[] = RegistrantHistoryChange('Refund Due', '', $money($row['Participant_Balance_Due']).' ('.$row['Participant_Name'].' had paid)');
+                $messages[] = $row['Participant_Name'].' had paid '.$money($row['Participant_Balance_Due']).' - that needs refunding.';
+            }
+        }
+        AppendRegistrantHistory($pdo, (int)$driver['Participant_ID'], 'Passenger removed', array_values(array_filter($changes)));
+        $messages[] = $driver['Participant_Name'].'\'s Traveling With is now N/A.';
+    }
+    if ($passenger && $collect) {
+        foreach ([$row, $passenger] as $person) {
+            if (!empty($person['Participant_Balance_Paid']) && (int)$person['Participant_Balance_Due'] > 0) {
+                $messages[] = $person['Participant_Name'].' had paid '.$money($person['Participant_Balance_Due']).' - that needs refunding.';
+            }
+        }
+    }
+    if ($second && !$passenger) {
+        AppendRegistrantHistory($pdo, (int)$second['Participant_ID'], 'Registered-with driver deleted', [
+            RegistrantHistoryChange('Registered With', $row['Participant_Name'], '(deleted - now on their own)'),
+        ]);
+        $messages[] = $second['Participant_Name'].' was driving their own car, so they weren\'t deleted - they\'re now on their own.';
+    }
+
+    EventAdminRespond('Pass', ['message' => implode(' ', $messages), 'removed' => $delete_ids, 'unlinked' => $driver ? (int)$driver['Participant_ID'] : null]);
 }
 
 /* ************************************************************************ */

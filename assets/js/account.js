@@ -923,7 +923,9 @@ function UpdateRegistrantStatus(participant_id, paid) {
 // Function: 	DeleteRegistrant
 // Description: The first click on a registrant's trash can asks for confirmation on the
 //              button itself; a second click within a few seconds deletes the
-//              registration (REGISTRANTManagement.php) and removes its row.
+//              registration (REGISTRANTManagement.php) and removes its row. Deleting a
+//              driver who has a passenger also deletes the passenger - the server answers
+//              'Confirm' first, and the passenger is only deleted after Delete Both.
 // -------------------------------------------------------------------------------------
 function DeleteRegistrant(event) {
     event.preventDefault();
@@ -938,18 +940,32 @@ function DeleteRegistrant(event) {
         }, 4000);
         return;
     }
-    button.removeClass('confirming').addClass('disabled');
+    button.removeClass('confirming');
+    SendDeleteRegistrant(button, '');
+}
 
-    var row = button.closest('tr');
+// Sends the delete; confirm_passenger is the passenger's ID once the admin has agreed to delete them too
+function SendDeleteRegistrant(button, confirm_passenger) {
+    button.addClass('disabled');
     $.ajax({
         url: 'REGISTRANTManagement.php',
         type: 'POST',
         dataType: 'json',
-        data: {method: 'DeleteRegistrant', event_id: $("#edit_find_user_registration").attr('event_id'), participant_id: button.attr('participant_id'), csrf_token: $("#edit_find_user_registration").attr('csrf_token')},
+        data: {method: 'DeleteRegistrant', event_id: $("#edit_find_user_registration").attr('event_id'), participant_id: button.attr('participant_id'),
+               confirm_passenger: confirm_passenger, csrf_token: $("#edit_find_user_registration").attr('csrf_token')},
         success: function(results) {
-            if (results[0] == 'Pass') {
-                ShowRegistrantListMessage(results[1], false);
-                row.fadeOut(300, function() { row.remove(); });
+            if (results[0] == 'Confirm') {
+                AskDeleteRegistrantPassenger(button, results[1]);
+            } else if (results[0] == 'Pass') {
+                var info = results[1] || {};
+                ShowRegistrantListMessage(info.message || 'The registration has been deleted.', false);
+                (info.removed || [button.attr('participant_id')]).forEach(function(id) {
+                    var row = $('#participant_checkin_table tr[registrant_id="' + id + '"]');
+                    row.fadeOut(300, function() { row.remove(); });
+                });
+                if (info.unlinked) {  // their driver no longer has a passenger
+                    $('#participant_checkin_table tr[registrant_id="' + info.unlinked + '"] .registrant_travel_with').remove();
+                }
             } else {
                 ShowRegistrantListMessage([].concat(results[1]).join(' '), true);
             }
@@ -960,6 +976,27 @@ function DeleteRegistrant(event) {
         complete: function() {
             button.removeClass('disabled');
         }
+    });
+}
+
+// Deleting a driver who has a passenger: Delete Both (sends the delete again, naming the
+// passenger) or Cancel - nothing is deleted until Delete Both
+function AskDeleteRegistrantPassenger(button, info) {
+    var box = $('<div class="event_settings_error registrant_delete_both">');
+    box.append($('<p>').text(info.message + ' Delete both?'));
+    var both = $('<a href="#" class="button small primary">Delete Both</a>');
+    var cancel = $('<a href="#" class="button small" style="margin-left:0.5em;">Cancel</a>');
+    box.append(both, cancel);
+    $("#registrant_list_messages").html(box);
+    $("#registrant_list_messages")[0].scrollIntoView({block: 'nearest'});
+    both.on('click', function(event) {
+        event.preventDefault();
+        $("#registrant_list_messages").empty();
+        SendDeleteRegistrant(button, info.passenger_id);
+    });
+    cancel.on('click', function(event) {
+        event.preventDefault();
+        ShowRegistrantListMessage('Nothing was deleted.', false);
     });
 }
 
