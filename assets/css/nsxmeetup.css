@@ -1418,6 +1418,18 @@ input[type="checkbox"]:checked + label.payment_method_switch .payment_method_on 
 	border-bottom: 0;
 	margin-right: 0.35em;
 }
+/* Registration number (Participant_ID) - the list's default order */
+.registrant_table .registrant_number {
+	color: rgba(255, 255, 255, 0.55);
+	font-size: 0.85em;
+}
+/* Under the name: "<Name> as a passenger" / "Riding with <Name>" */
+.registrant_travel_with {
+	display: block;
+	font-size: 0.8em;
+	color: #4caf50;
+	margin-left: 1.6em;
+}
 .registrant_none {
 	opacity: 0.5;
 }

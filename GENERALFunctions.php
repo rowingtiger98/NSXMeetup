@@ -1412,7 +1412,12 @@ function RenderAttendingInformation() {
 /* Returns:     HTML                                        				*/
 /* ************************************************************************ */
 function RenderEventStatsContent() {
-	$event_id = $_POST['event_id'];
+	// No event (the page's stats box is missing) - nothing to show
+	$event_id = (int)($_POST['event_id'] ?? 0);
+	if ($event_id <= 0) {
+		echo json_encode(['']);
+		return;
+	}
 	$conn = connectDB('kirbypar_nsx_meetup');
 	$result = PreparedQuery($conn, "SELECT * from `nsx_meetup_events` WHERE `EVENT_ID` = ?", [(int)$event_id]);
 	$registered_participants = '';

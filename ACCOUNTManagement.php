@@ -1191,11 +1191,13 @@ function NewRenderFindEditRegistration() {
             $stmt->execute([$event_id]);
             $regtype_names = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 
-            $user_query = sprintf("SELECT * FROM `nsx_meetup_participants` WHERE `Participant_ID` IN (%s) ORDER BY `Participant_Name`", implode(',', $participant_ids));
+            // Registration order (oldest first) - the second person on a registration is saved straight after
+            // the first, so a driver and their passenger are on consecutive rows. The # column sorts back to it.
+            $user_query = sprintf("SELECT * FROM `nsx_meetup_participants` WHERE `Participant_ID` IN (%s) ORDER BY `Participant_ID`", implode(',', $participant_ids));
             $user_result = $link->query($user_query);
             $output_html .= '<div class="table-wrapper">';
             $output_html .= '<table id="participant_checkin_table" class="alt rider_checkin_table registrant_table"><thead><tr>';
-            $output_html .= '<th data-sort="string">Registrant (click to sort)</th><th data-sort="string">Registration Type</th><th data-sort="string">Paying With</th><th data-sort="string">Payment Status</th><th class="registrant_center">Received</th><th class="registrant_center">Delete</th>';
+            $output_html .= '<th data-sort="int" class="registrant_center" title="Registration number - click to sort by registration order">#</th><th data-sort="string">Registrant (click to sort)</th><th data-sort="string">Registration Type</th><th data-sort="string">Paying With</th><th data-sort="string">Payment Status</th><th class="registrant_center">Received</th><th class="registrant_center">Delete</th>';
             $output_html .= '</tr></thead><tbody>';
             while ($part_row = mysqli_fetch_assoc($user_result)) {
                 $id = (int)$part_row['Participant_ID'];
@@ -1204,9 +1206,15 @@ function NewRenderFindEditRegistration() {
                 $view_attributes = 'action="render_participant_information" event_id="'.$event_id.'" collect_payments="'.$collect_payments.'" participant_id="'.$id.'"';
 
                 $output_html .= '<tr name="'.$h($part_row['Participant_Name']).'" registrant_id="'.$id.'">';
-                $output_html .= '<td class="registrant_name_cell">';
+                // Who they came with, as saved at registration: driver one's "<Name> as a passenger",
+                // or a rider's "Riding with <Name>" (anything else, e.g. N/A, isn't shown)
+                $travel_with = trim((string)$part_row['Participant_Traveling_With']);
+                $show_travel_with = preg_match('/^riding with \S|\S as a passenger$/i', $travel_with);
+                $output_html .= '<td class="registrant_center registrant_number">'.$id.'</td>';
+                $output_html .= '<td class="registrant_name_cell" data-sort-value="'.$h($part_row['Participant_Name']).'">';
                 $output_html .= '<a href="#" class="registrant_view_icon" title="View / edit this registration" '.$view_attributes.'><span class="icon solid fa-search"></span></a> ';
-                $output_html .= '<span id="edit_find_participant_link" class="edit_find_column" '.$view_attributes.'>'.$h($part_row['Participant_Name']).' ('.$h($part_row['Participant_Role']).')</span></td>';
+                $output_html .= '<span id="edit_find_participant_link" class="edit_find_column" '.$view_attributes.'>'.$h($part_row['Participant_Name']).' ('.$h($part_row['Participant_Role']).')</span>';
+                $output_html .= ($show_travel_with ? '<span class="registrant_travel_with">'.$h($travel_with).'</span>' : '').'</td>';
                 $regtype = $regtype_names[$part_row['Participant_Registration_Type'] ?? ''] ?? '';
                 $output_html .= '<td>'.($regtype !== '' ? $h($regtype) : '<span class="registrant_none">-</span>').'</td>';
                 $output_html .= '<td>'.(isset(PAYMENT_METHODS[$method]) ? $h(PAYMENT_METHODS[$method]['name']) : '<span class="registrant_none">-</span>').'</td>';

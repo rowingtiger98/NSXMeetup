@@ -11,8 +11,10 @@ var ATTRACTION_IMAGE_MAX_BYTES = 10 * 1048576; // keep in step with FRONTPAGE_IM
 // -------------------------------------------------------------------------------------
 function RenderEventStatsContent() {
 	//event.preventDefault();
-    console.log('Testing');
     var event_id = $("#event_stats").attr('event_id');
+    if (!event_id) {
+        return; // no stats box on this page (it's commented out on display_event.php)
+    }
 	$.ajax({
 	  url: '/GENERALFunctions.php',
 	  type: 'POST',
