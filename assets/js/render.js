@@ -43,10 +43,6 @@ function RenderAttendingPage() {
 	  success: function(data) {
 
 		results = eval(data);
-        $("#flipable_link").html('Home');
-        $("#flipable_link").attr('href', 'index.php');
-        $("#navlink_flipable_link").html('Home');
-        $("#navlink_flipable_link").attr('href', 'index.php');
 		$("#welcome").removeClass('active');
 		$("#banner").removeClass('active');
         $("#details").removeClass('opener');        
@@ -78,10 +74,6 @@ function RenderLocalAttractionsPage(event) {
 	  success: function(data) {
 		results = eval(data);
         console.log('Results', results);        
-        $("#flipable_link").html('Home');
-        $("#flipable_link").attr('href', 'index.php');
-        $("#navlink_flipable_link").html('Home');
-        $("#navlink_flipable_link").attr('href', 'index.php');
 		$("#welcome").removeClass('active');
 		$("#banner").removeClass('active');
         $("#details").removeClass('opener');
@@ -648,10 +640,6 @@ function RenderAgendaPage(event) {
 	  success: function(data) {
 		results = eval(data);
         console.log(results)
-        $("#flipable_link").html('Home');
-        $("#flipable_link").attr('href', 'index.php');
-        $("#navlink_flipable_link").html('Home');
-        $("#navlink_flipable_link").attr('href', 'index.php');                
 		$("#news").removeClass('active');
 		$("#welcome").removeClass('active');
 		$("#sponsors").removeClass('active');

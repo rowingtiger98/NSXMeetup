@@ -8,7 +8,7 @@
 					</ul>
 				</nav>
 				<div id="logo">
-					<a href="index.php">
+					<a href="<?php echo htmlspecialchars(app_url('index.php')); ?>">  <!-- always the main site -->
 						<span class="image fit"><img src="<?php echo htmlspecialchars(app_url('assets/images/NSXMeetup-Logo-white.png')); ?>" alt="" /></span>
 					</a>
 				</div>
