@@ -29,6 +29,9 @@ Thumbs.db
 # Banner images uploaded through Edit Event Settings - created on the server
 /events/*/images/banners/banner_*
 
+# Payment QR codes uploaded through the event's payment settings - created on the server
+/events/*/images/*_qr_*
+
 # Shared front page images (copied to the server by hand)
 /assets/images/frontpage/
 
