@@ -19,6 +19,29 @@
   const MY_ACCOUNT_PASSWORD_MIN = 8;
   const MY_ACCOUNT_MAX_CARS = 10;
 
+  /* The Events You Manage menu (RenderMyAccountManage): group => tools, each [action, name, Font Awesome icon].
+     What each action opens is in ADMIN_TOOLS in assets/js/adminmenu.js. */
+  const ADMIN_MENU = [
+      'Registrations'      => [['find_edit_registration', 'Registrants', 'fa-user'],
+                               ['registration_statistics_information', 'Statistics & CSV', 'fa-chart-bar'],
+                               ['email_list_generation', 'Email List', 'fa-envelope'],
+                               ['download_labels_csv', 'Lanyard Labels', 'fa-id-badge']],
+      'Registration Setup' => [['edit_registration_types', 'Registration Types', 'fa-list'],
+                               ['edit_form_questions', 'Form Questions', 'fa-clipboard-list'],
+                               ['edit_event_payments', 'Payment Options', 'fa-credit-card']],
+      'Event Page'         => [['edit_event_settings', 'Event Settings', 'fa-cog'],
+                               ['edit_weekend_events', 'Agenda Events', 'fa-calendar-alt'],
+                               ['render_local_attractions', 'Hotels & Attractions', 'fa-hotel']],
+      'Sponsors'           => [['sponsorship_level_management', 'Sponsorship Levels', 'fa-layer-group'],
+                               ['sponsor_management', 'Sponsors', 'fa-handshake']],
+  ];
+  /* The Overlord Tools menu (RenderOverlordTools), laid out the same way. A new tool here also needs an 'overlord'
+     entry for each of its methods in its file's EndpointDispatch() list - hiding the menu doesn't protect them. */
+  const OVERLORD_MENU = [
+      'Events'             => [['create_event', 'Create a New Event', 'fa-plus-circle']],
+  ];
+  const ADMIN_MENU_DOWNLOADS = ['download_labels_csv'];  // these download a file instead of opening a page
+
   require_once __DIR__ . '/endpointGuard.php';  // EndpointDispatch() - only the methods below, each for the callers it names
   const ACCOUNT_MANAGEMENT_METHODS = [
       'ValidateResetCodeTimeframe'           => 'public',
@@ -29,14 +52,13 @@
       'SaveMyAccountInformation'             => 'self',
       'ChangeMyPassword'                     => 'self',
       'RenderMyAccountManage'                => 'self',
-      'RenderManagementToolsSection'         => 'event_admin',
+      'RenderOverlordTools'                  => 'overlord',
       'NewRenderFindEditRegistration'        => 'event_admin',
       'RenderEmailListGeneration'            => 'event_admin',
       'RenderEditSponsorInformation'         => 'event_admin',
       'RenderSponsorManagementInterface'     => 'event_admin',
       'RenderSponsorshipManagementInterface' => 'event_admin',
       'RenderSwapShopManagement'             => 'event_admin',
-      'RenderMyAccountOverLord'              => 'overlord',
       'CreateEnterNewEventPage'              => 'overlord',
   ];
   EndpointDispatch(__FILE__, ACCOUNT_MANAGEMENT_METHODS, ['UpdateUserAttendedEvents', 'SaveMyAccountInformation', 'ChangeMyPassword']);
@@ -563,290 +585,79 @@ function ChangeMyPassword() {
 
 /* ************************************************************************ */
 /* Funciton:    RenderMyAccountManage                         				*/
-/* Description: This function returns the rendered User's Managed Events.   */
-/* Returns:     HTML                                                		*/
-/* ************************************************************************ */  
+/* Description: The Events You Manage menu: a drop down of the events the   */
+/*              user administers and the event tools (ADMIN_MENU) in        */
+/*              groups. The tools are opened beside it by                   */
+/*              assets/js/adminmenu.js.                                     */
+/* Returns:     JSON ['Pass', menu HTML ('' if they have nothing to manage), */
+/*              message for the page when there are no events]              */
+/* ************************************************************************ */
 function RenderMyAccountManage() {
-    $user_id = $_POST['user_id'];
-    $user_email = $_POST['email'];
-    $output_html = '';
+    $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
+    $no_events = '<p>You currently have no events to manage. Please contact the event administrator(s) for the event(s) you wish to manage and ask them to add you to the admins list.</p>';
 
-	$results = array();	
-	$conn = connectDB('kirbypar_nsx_meetup');
-    $query = sprintf("SELECT * from `nsx_meetup_user_accounts` WHERE `NSX_User_ID` = %d AND `NSX_Email_Address` = '%s'", $user_id, $user_email);
-	$result = $conn->query($query);
-	if($result->num_rows > 0) {
-        $row = $result->fetch_assoc();
-        $output_html .= '<div id="managed_events_selection_container" class="managed_events_selection_container active">';
-        $output_html .= "<h2>Managed Events</h2>";
-        $output_html .= "<p>From the drop down list below, select the event you want to manage. If you don't see the event you are looking for, \
-        please contact the event administrators for the event to add you to their admin list.</p>";
+    $pdo = Create_SQL_PHP_DataObject(DB_NAME);
+    $stmt = $pdo->prepare('SELECT NSX_User_Events_Administered FROM nsx_meetup_user_accounts WHERE NSX_User_ID = ?');
+    $stmt->execute([$_POST['user_id']]);  // set from the session by EndpointAuthorize('self')
+    $administered = (string)$stmt->fetchColumn();
 
-        /* Get the Events Managed List */
-        if (strlen($row['NSX_User_Events_Administered']) > 0) {
-            $events_query = sprintf("SELECT * from `nsx_meetup_events` WHERE `Event_ID` IN  (%s) ORDER BY `EVENT_Start_Date`", $row['NSX_User_Events_Administered']);
-            $events_result = $conn->query($events_query);
-            $output_html .= '  <div class="row gtr0-250">';
-            $output_html .= '    <div class="col-12 col-12-small">';
-            if($events_result->num_rows > 0) {
-                $output_html .= '<select name="event_selection" id="managed_event_selection_dropdown">';
-                while($event_row = $events_result->fetch_assoc()) {
-                    $output_html .= '<option value="" selected disabled hidden>Select the event to manage</option>';
-                    $output_html .= sprintf('<option value=%d>%s</option>',$event_row['EVENT_ID'], $event_row['EVENT_Name']);
-                }
-            } else {
-                $output_html .= 'You currently have no events to manage. Please contact the event adminstrator(s) for the event(s) you wish to manage and ask them to add you to the admins list.';
-            }
-            $output_html .= '</select>';
-            $output_html .= '    </div>';
-            $output_html .= '  </div>';
-            $output_html .= '</div>';
-            $output_html .= '<div class="row gtr0-250">';
-            $output_html .= '<div id="managed_event_tools_section" event_id="" class="col-12 col-12-small">';
-            $output_html .= '</div>';
-            $output_html .= '</div>';
-            $results[] = 'Pass';
-            $results[] = $output_html;
-        } else {
-            $results[] = 'Pass';
-            $results[] = 'You currently have no events to manage. Please contact the event adminstrator(s) for the event(s) you wish to manage and ask them to add you to the admins list.';
-        }        
-	} else {
-		$results[] = 'Pass';
-		$results[] = "This user account or email address is causing problems in the database";
-	}
+    $stmt = $pdo->query('SELECT EVENT_ID, EVENT_Name, EVENT_Start_Date, EVENT_End_Date FROM nsx_meetup_events
+                         WHERE EVENT_ID IN ('.IntegerList($administered).') ORDER BY EVENT_Start_Date, EVENT_ID');
+    $events = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    closeDB($conn);
-	echo json_encode($results);		  	
-}
-
-/* ************************************************************************ */
-/* Funciton:    RenderMyAccountOverLord                      				*/
-/* Description: This function returns the rendered Overlord Tools.          */
-/* Returns:     HTML                                                		*/
-/* ************************************************************************ */  
-function RenderMyAccountOverLord() {
-    $output_html = '';
-
-	$results = array();	
-
-    $output_html .= ' <section id="event_management_tools" event_id="'.$event_id.'">';
-    $output_html .= '<div id="details_info" class="">';
-    $output_html .= '<div class="features-grid">';
-
-    /* -- Directions -- */
-    $output_html .= '<div>';
-    $output_html .= '    <span class="number"><span class="icon solid fa-plus-circle"></span></span>';
-    $output_html .= '    <h3>Create a new event</h3>';
-    $output_html .= '    <p>To create a new event hosted by NSX Meetup, simply start by clicking below.</p>';
-    $output_html .= '    <button id="overlord_tools_button" class="button primary small fit" action="create_event">Click Here</button>';
-    $output_html .= '</div>';
-
-    /* -- Attendees -- */
-    $output_html .= '<div>';
-    $output_html .= '<span class="number"><span class="icon solid fa-users"></span></span>';
-    $output_html .= '<h3>Download All Registrations</h3>';
-    $output_html .= '<p>Download a spreadsheet of all the registrations for the '.$event_name.'.</p>';
-    $output_html .= '    <button id="overlord_tools_button" class="button primary small fit" action="future1">Click Here</button>';
-    $output_html .= '</div>';
-            
-    /* -- Download Labels -- */
-    $output_html .= '<div>';
-    $output_html .= '<span class="number"><span class="icon solid fa-user"></span></span>';
-    $output_html .= '<h3>Download Labels Spreadsheet</h3>';
-    $output_html .= '<p>Download a CSV file used to make lanyard labels</p>';
-    $output_html .= '    <button id="overlord_tools_button" class="button primary small fit" action="future2">Click Here</button>';
-    $output_html .= '</div>';
-
-    $output_html .= '</div>';
-    $output_html .= '</div>';
-    $output_html .= '</section>';    
-
-    $results[] = 'Pass';
-    $results[] = $output_html;
-
-	echo json_encode($results);		  	
-}
-
-/*-------------------------------------------------------------*/
-/*                                                             */
-/*  Event Management Tools Section                             */
-/*                                                             */
-/*-------------------------------------------------------------*/
-
-/* ************************************************************************ */
-/* Funciton:    RenderManagementToolsSection                   				*/
-/* Description: This function returns the rendered Event Tools Section.     */
-/* Returns:     HTML                                                		*/
-/* ************************************************************************ */
-function  RenderManagementToolsSection () {
-    $event_id = $_POST['event_id'];
-    $results = array();
-
-	$conn = connectDB('kirbypar_nsx_meetup');
-    $query = sprintf("SELECT * from `nsx_meetup_events` WHERE `EVENT_ID`= %d", $event_id);
-    $result = $conn->query($query);
-    if($result->num_rows > 0) {
-        $row = $result->fetch_assoc();
-        $event_name = $row['EVENT_Name'];
-        $collect_payments = ($row['EVENT_Collect_Payments'])?'yes':'no';
-    } else {
-        $event_name = 'Unknown Event Name';
-        $collect_payments = 'no';
+    if (!$events) {
+        echo json_encode(['Pass', '', $no_events]);
+        return;
     }
-    closeDB($conn);
 
+    /* Starts on the next event that isn't over yet, or else the latest one */
+    $selected = end($events)['EVENT_ID'];
+    foreach ($events as $event) {
+        if ((string)($event['EVENT_End_Date'] ?: $event['EVENT_Start_Date']) >= date('Y-m-d')) {
+            $selected = $event['EVENT_ID'];
+            break;
+        }
+    }
+
+    $output_html = '<label for="admin_event_select">Event you\'re managing</label>';
+    $output_html .= '<select id="admin_event_select">';
+    foreach ($events as $event) {
+        $output_html .= '<option value="'.(int)$event['EVENT_ID'].'"'.($event['EVENT_ID'] == $selected ? ' selected' : '').'>'.$h($event['EVENT_Name']).'</option>';
+    }
+    $output_html .= '</select>';
+
+    echo json_encode(['Pass', $output_html.AdminMenuTools(ADMIN_MENU), '']);
+}
+
+/* ************************************************************************ */
+/* Funciton:    RenderOverlordTools                           				*/
+/* Description: The Overlord Tools menu: the site-wide tools                */
+/*              (OVERLORD_MENU), which aren't tied to one event.            */
+/* Returns:     JSON ['Pass', menu HTML, '']                                */
+/* ************************************************************************ */
+function RenderOverlordTools() {
+    echo json_encode(['Pass', AdminMenuTools(OVERLORD_MENU), '']);
+}
+
+/* ************************************************************************ */
+/* Function:    AdminMenuTools                                				*/
+/* Description: The groups of tool buttons in a left-hand menu.             */
+/* Inputs:      $menu = ADMIN_MENU or OVERLORD_MENU                         */
+/* Returns:     HTML                                                		*/
+/* ************************************************************************ */
+function AdminMenuTools($menu) {
+    $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
     $output_html = '';
-
-    $output_html .= ' <section id="event_management_tools" event_id="'.$event_id.'">';
-    $output_html .= '<h2>'.$row['EVENT_Name'].' Management Tools</h2>';
-    $output_html .= '<div id="details_info" class="">';
-    $output_html .= '<div class="features-grid">';
-
-    /* -- Edit Event Settings -- */
-    $output_html .= '<div>';
-    $output_html .= '    <span class="number"><span class="icon solid fa-cog"></span></span>';
-    $output_html .= '    <h3>Edit Event Settings</h3>';
-    $output_html .= '    <p>Change the event\'s name, dates, visibility, front page and contacts.</p>';
-    $output_html .= '    <a href="#" id="admin_event_handler" action="edit_event_settings" class="button primary small fit" event_id="'.$event_id.'">Click Here</a>';
-    $output_html .= '</div>';
-
-    /* -- Enable / Edit Event Payment Options -- */
-    $output_html .= '<div>';
-    $output_html .= '    <span class="number"><span class="icon solid fa-credit-card"></span></span>';
-    $output_html .= '    <h3>Enable / Edit Event Payment Options</h3>';
-    $output_html .= '    <p>Set whether the event collects payments, the payment instructions, processing fee and Stripe checkout.</p>';
-    $output_html .= '    <a href="#" id="admin_event_handler" action="edit_event_payments" class="button primary small fit" event_id="'.$event_id.'">Click Here</a>';
-    $output_html .= '</div>';
-
-    /* -- Add / Edit / Delete Registration Types -- */
-    $output_html .= '<div>';
-    $output_html .= '    <span class="number"><span class="icon solid fa-list"></span></span>';
-    $output_html .= '    <h3>Add / Edit / Delete Registration Types</h3>';
-    $output_html .= '    <p>Set up the types of registration (with their cost and description) that registrants choose from.</p>';
-    $output_html .= '    <a href="#" id="admin_event_handler" action="edit_registration_types" class="button primary small fit" event_id="'.$event_id.'">Click Here</a>';
-    $output_html .= '</div>';
-
-    /* -- Find / Edit Registrations -- */
-    $output_html .= '<div>';
-    $output_html .= '    <span class="number"><span class="icon solid fa-user"></span></span>';
-    $output_html .= '    <h3>Find / Edit / Delete Registrations</h3>';
-    $output_html .= '    <p>Find, view, edit or delete a registration, see how each registrant is paying, and mark payments received. Use the filter box on the new page to quickly find the participant you need.</p>';
-    $output_html .= '    <button id="admin_event_handler" action="find_edit_registration" class="button primary small fit" event_id="'.$event_id.'" collect_payment="'.$collect_payments.'">Click Here</button>';
-    $output_html .= '</div>';
-
-    /* -- Add / Edit Agenda Events -- */
-    $output_html .= '<div>';
-    $output_html .= '    <span class="number"><span class="icon solid fa-calendar-alt"></span></span>';
-    $output_html .= '    <h3>Add / Edit Agenda Events</h3>';
-    $output_html .= '    <p>Add, edit, hide or delete the events on the event\'s agenda - golf, dinners, drives - with their times, location, contact details and banner image.</p>';
-    $output_html .= '    <a href="#" id="admin_event_handler" action="edit_weekend_events" class="button primary small fit" event_id="'.$event_id.'">Click Here</a>';
-    $output_html .= '</div>';
-
-    /* -- Add / Edit Registration Form Questions -- */
-    $output_html .= '<div>';
-    $output_html .= '    <span class="number"><span class="icon solid fa-clipboard-list"></span></span>';
-    $output_html .= '    <h3>Add / Edit Registration Form Questions</h3>';
-    $output_html .= '    <p>Add, edit, reorder, hide or delete the yes/no and drop-down questions on the registration form, including options that add a charge.</p>';
-    $output_html .= '    <a href="#" id="admin_event_handler" action="edit_form_questions" class="button primary small fit" event_id="'.$event_id.'">Click Here</a>';
-    $output_html .= '</div>';
-
-    /* -- Add / Edit Hotels and Local Attractions -- */
-    $output_html .= '<div>';
-    $output_html .= '<span class="number"><span class="icon solid fa-hotel"></span></span>';
-    $output_html .= '<h3>Add / Edit Hotels and Local Attractions</h3>';
-    $output_html .= '<p>Add, edit or delete the hotels and local attractions listed on the event\'s page.</p>';
-    $output_html .= '<a href="#" id="render_local_attractions" class="button primary small fit" event_id="'.$event_id.'" editable="true">Click Here</a>';
-    $output_html .= '</div>';
-
-    /* -- Add / Edit Sponsorship Levels -- */
-    $output_html .= '<div>';
-    $output_html .= '<span class="number"><span class="icon solid fa-layer-group"></span></span>';
-    $output_html .= '<h3>Add / Edit Sponsorship Levels</h3>';
-    $output_html .= '<p>In this section, you will be able to add a new sponsorship level or edit the properties of an existing level.</p>';
-    $output_html .= '<a href="#" id="admin_event_handler" action="sponsorship_level_management" class="button primary small fit" event_id="'.$event_id.'">Click Here</a>';
-    $output_html .= '</div>';
-
-    /* -- Add / Edit Sponsor Information -- */
-    $output_html .= '<div>';
-    $output_html .= '<span class="number"><span class="icon solid fa-handshake"></span></span>';
-    $output_html .= '<h3>Add / Edit Sponsor Information</h3>';
-    $output_html .= '<p>In this section, you will be able to add a new sponsor or edit the properties of an existing sponsor.</p>';
-    $output_html .= '<a href="#" id="admin_event_handler" action="sponsor_management" class="button primary small fit" event_id="'.$event_id.'">Click Here</a>';
-    $output_html .= '</div>';
-
-    /* -- Attendees -- */
-    // $output_html .= '<div>';
-    // $output_html .= '<span class="number"><span class="icon solid fa-users"></span></span>';
-    // $output_html .= '<h3>Download All Registrations</h3>';
-    // $output_html .= '<p>Download a spreadsheet of all the registrations for the '.$event_name.'.</p>';
-    // $output_html .= '<a href="#" id="download_participant_information" class="button primary small fit" event_name="'.$event_name.'" event_id="'.$event_id.'">Click Here</a>';
-    // $output_html .= '</div>';
-
-    $output_html .= '<div>';
-    $output_html .= '<span class="number"><span class="icon solid fa-users"></span></span>';
-    $output_html .= '<h3>Registration Statistics and Downloadable CSV File</h3>';
-    $output_html .= '<p>Breakdown of all the stats from regitrations for the '.$event_name.' and w downloadable CSV file.</p>';
-    $output_html .= '<a href="#" id="admin_event_handler" action="registration_statistics_information" event_id="'.$event_id.'" class="button primary small fit" event_name="'.$event_name.'" event_id="'.$event_id.'">Click Here</a>';
-    $output_html .= '</div>';    
-            
-    /* -- Download Labels -- */
-    $output_html .= '<div>';
-    $output_html .= '<span class="number"><span class="icon solid fa-user"></span></span>';
-    $output_html .= '<h3>Download Labels Spreadsheet</h3>';
-    $output_html .= '<p>Download a CSV file used to make lanyard labels</p>';
-    $output_html .= '<button id="download_labels_csv" class="button primary small fit" event_name="'.$event_name.'" event_id="'.$event_id.'">Click Here</button>';
-    $output_html .= '</div>';
-
-
-
-    /*-- Download Photo Numbers -- */
-    // $output_html .= '<div>';
-    // $output_html .= '<span class="number"><span class="icon solid fa-camera"></span></span>';
-    // $output_html .= '<h3>Download Photo Numbers Spreadsheet</h3>';
-    // $output_html .= '<p>Download a CSV file used to match drivers to cars in photos</p>';
-    // $output_html .= '<button id="download_photonumber_csv" class="button primary small fit" event_id="'.$event_id.'">Click Here</button>';
-    // $output_html .= '</div>';
-
-    /* -- News Container -- */
-    $output_html .= '<div>';
-    $output_html .= '<span class="number"><span class="icon solid fa-envelope"></span></span>';
-    $output_html .= '<h3>Generate EMail List</h3>';
-    $output_html .= '<p>Click here to generate an comma separated list of all the registrants that you can easily copy to clipboard or cut and past into your favorite email application.</p>';
-    $output_html .= '<a href="#" id="admin_event_handler" action="email_list_generation" class="button primary small fit" event_id="'.$event_id.'">Click Here</a>';
-    $output_html .= '</div>';
-
-    /* -- Swap Shop -- */
-    // $output_html .= '<div>';
-    // $output_html .= '<span class="number"><span class="icon solid fa-tag"></span></span>';
-    // $output_html .= '<h3>Swap Shop</h3>';
-    // $output_html .= '<p>Add / Edit / Delete an item </p>';
-    // $output_html .= '<button id="manage_swap_shop" class="button primary small fit" event_name="'.$event_name.'" event_id="'.$event_id.'">Click Here</button>';
-    // $output_html .= '</div>';        
-
-    /* -- Sponsor Managememt Section -- */
-    // $output_html .= '<div>';
-    // $output_html .= '<span class="number"><span class="icon solid fa-user"></span></span>';
-    // $output_html .= '<h3>Add / Edit Sponsor Information</h3>';
-    // $output_html .= '<p>In this section, you will be able to add a new sponsor or edit the properties of an existing sponsor.</p>';
-    // $output_html .= '<button id="edit_sponsor_information" class="button primary small fit" event_name="'.$event_name.'" event_id="'.$event_id.'">Click Here</button>';
-    // $output_html .= '</div>';  
-
-    /* -- Filler -- */
-    // $output_html .= '<div>';
-    // $output_html .= '<span class="number"><span class="icon solid fa-tag"></span></span>';
-    // $output_html .= '<h3>Swap Shop</h3>';
-    // $output_html .= '<p>Add / Edit / Delete an item </p>';
-    // $output_html .= '<a href="#" class="button primary small fit" event_id="'.$event_id.'">Coming Soon</a>';
-    // $output_html .= '</div>';   
-
-    $output_html .= '</div>';
-    $output_html .= '</div>';
-    $output_html .= '</section>';
-
-    $results[] = 'Pass';
-    $results[] = $output_html;    
-    echo json_encode($results);	
+    foreach ($menu as $group => $tools) {
+        $output_html .= '<h3>'.$h($group).'</h3><ul>';
+        foreach ($tools as list($action, $name, $icon)) {
+            $output_html .= '<li><button type="button" class="admin_menu_tool" action="'.$action.'"><span class="icon solid '.$icon.'"></span> '.$h($name)
+                           .(in_array($action, ADMIN_MENU_DOWNLOADS, true) ? '<span class="icon solid fa-download admin_menu_download" title="Downloads a file"></span>' : '')
+                           .'</button></li>';
+        }
+        $output_html .= '</ul>';
+    }
+    return $output_html;
 }
 
 /* ************************************************************************ */
@@ -1006,8 +817,7 @@ function RenderEditSponsorInformation() {
 	$output_html = '<div class="row gtr-0">';
 
     $output_html .= '<div class="col-12 col-12-small">';
-    $output_html .= '<p>This is the sponsor management interface. Here, you will be able to edit the properties of all the existing sponsors in the le Tour de Femme
-    sponsors database. These properties include everything from the basics, such as name and web link information for a sponsor, to advanced details such as sposnorship level and logos.
+    $output_html .= '<p>This is the sponsor management interface. Here, you will be able to edit the properties of all the existing sponsors for this event. These properties include everything from the basics, such as name and web link information for a sponsor, to advanced details such as sponsorship level and logos.
     Additionally, you will be able to set the active status of a current or past sponsor. Only active sponsors are displayed on the web site. Finally, you will be able
     to enter details for new sponsors as we gain them.</p>';
     $output_html .= '</div>';
@@ -1036,7 +846,7 @@ function RenderEditSponsorInformation() {
 /* ************************************************************************ */
 /* Function:    RenderCurrentSponsorContent	                 				*/
 /* Description: This function will render the information about ALL the     */
-/*              current le Tour de Femmme sponsor and give the user the     */
+/*              current event sponsors and give the user the          */
 /*              ability to edit them.                                       */
 /* Inputs:      #result = The database sponsor information.                 */
 /* Returns:     html data                                     				*/
@@ -1294,37 +1104,29 @@ function RenderRegistrantStatus(array $participant, $collect_payments) {
 /* Returns:     HTML                                                		*/
 /* ************************************************************************ */ 
 function RenderEmailListGeneration() {
-    $event_id = $_POST['event_id'];
-    $email_list = array();
+    $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
+    $event_id = (int)$_POST['event_id'];
+    $pdo = Create_SQL_PHP_DataObject(DB_NAME);
 
-    $output_html  = '<div id="main" class="wrapper" event_id="'.$event_id.'">';
-    $output_html .= '<div class="inner">';
-    $output_html .= '<h1 class="major">'.$event_name.' Registration Breakdown</h1>';
-    $output_html .= '<div id="back_navigation_button"></div>';
+    $stmt = $pdo->prepare('SELECT EVENT_Name FROM nsx_meetup_events WHERE EVENT_ID = ?');
+    $stmt->execute([$event_id]);
+    $event_name = (string)$stmt->fetchColumn();
 
+    $stmt = $pdo->prepare('SELECT Participant_Email FROM nsx_meetup_participants WHERE EVENT_ID = ?');
+    $stmt->execute([$event_id]);
+    $email_list = array_filter(array_map('trim', $stmt->fetchAll(PDO::FETCH_COLUMN)), 'strlen');
 
-    $conn = connectDB('kirbypar_nsx_meetup');
-    $query = sprintf("SELECT * from `nsx_meetup_participants` WHERE `EVENT_ID`= %d", $event_id);
-    $result = $conn->query($query);
-    if($result->num_rows > 0) {
-        while($row = $result->fetch_assoc()) {
-            $email_list[] = $row['Participant_Email'];
-            // $output_html .= $row['Participant_Email'];
-        }
-        $output_html .= '<h3>EMAIL List</h3>';
-        $output_html .= '<div id="participant_email_comma_sep_list" class= "participant_email_comma_sep_list" >';
-        $output_html .= implode(', ', $email_list);
-        $output_html .= '</div>';
-        // $output_html .= '<button class="primary small" onclick="CopyToClipboard()">Copy text to Clip Board</button>';
+    $output_html  = '<div id="email_list_tool" event_id="'.$event_id.'">';
+    $output_html .= '<h2>'.$h($event_name).' Email List</h2>';
+    if ($email_list) {
+        $output_html .= '<p>The email address of every registrant, ready to paste into your email program.</p>';
+        $output_html .= '<div id="participant_email_comma_sep_list" class="participant_email_comma_sep_list">'.$h(implode(', ', $email_list)).'</div>';
+        $output_html .= '<button type="button" id="copy_email_list_button" class="primary small">Copy Addresses</button> <span id="copy_email_list_status" role="status"></span>';
     } else {
-        $output_html .= 'Something went wrong...';
+        $output_html .= '<p>No one has registered for this event yet.</p>';
     }
-    closeDB($conn);
-
     $output_html .= '</div>';
-    $output_html .= '</div>';
-	$results = [$output_html];
-	echo json_encode($results);
+	echo json_encode([$output_html]);
 }
 
 /* ************************************************************************ */
@@ -1347,8 +1149,7 @@ function RenderSponsorManagementInterface() {
     $output_html .= '<h1 class="major">Sponsor Management</h1>';
     $output_html .= '<div id="back_navigation_button" class="back_navigation_button"></div>';    
     $output_html .= '<p id="sponsor_list_status"></p>';
-	$output_html .= '<p>This is the sponsor management interface. Here, you will be able to edit the properties of all the existing sponsors in the le Tour de Femme
-    sponsors database. These properties include everything from the basics, such as name and web link information for a sponsor, to advanced details such as sposnorship level and logos.
+	$output_html .= '<p>This is the sponsor management interface. Here, you will be able to edit the properties of all the existing sponsors for this event. These properties include everything from the basics, such as name and web link information for a sponsor, to advanced details such as sponsorship level and logos.
     Additionally, you will be able to set the active status of a current or past sponsor. Only active sponsors are displayed on the web site. Finally, you will be able
     to enter details for new sponsors as we gain them.</p>';
 	
@@ -1528,6 +1329,7 @@ function CreateEnterNewEventPage() {
     /* Separator */
     $output_html .= '       <div class="col-12 col-12-xsmall"><div style="border-bottom: 1px solid white; margin:2em 0em;"></div></div>';
 
+    $output_html .= '       <div id="create_event_messages" class="col-12" role="status"></div>';
     $output_html .= '       <a href="#" id="create_new_event_button" class="button primary fit">Create New Event</a>';
     $output_html .= '   </div>';
     $output_html .= '</div>';
@@ -1552,9 +1354,6 @@ function RenderBackButton() {
     switch ($action) {
         case 'findandeditparticipant':
             $output_html = '<a href="#" id="back_button_link" action="'.$action.'" event_id="'.$_POST['event_id'].'"class="button primary">Back to Find and Edit Participants</a>';
-            break;
-        case 'backtomaineventtoolset':
-            $output_html = '<a href="#" id="back_button_link" action="'.$action.'" event_id="'.$_POST['event_id'].'"class="button primary">Back to Event Tools Page</a>';
             break;
         case 'backtofindeditregistration':
             $output_html = '<a href="#" id="back_button_link" action="'.$action.'" event_id="'.$_POST['event_id'].'"class="button primary">Back to List of Participants</a>';

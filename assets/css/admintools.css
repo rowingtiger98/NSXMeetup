@@ -30,3 +30,180 @@
 .back_navigation_button {
     margin: 1em 0;
 }
+
+/* ------------------------------------------------------------ */
+/* Events You Manage: tools menu on the left, open tool beside it */
+/* (MyAccountInfo.php, assets/js/adminmenu.js)                    */
+/* ------------------------------------------------------------ */
+#admin_menu,
+#admin_menu_toggle,
+#admin_menu_shade {
+    display: none;
+}
+
+#admin_shell.active {
+    display: grid;
+    grid-template-columns: 17rem minmax(0, 1fr);
+    gap: 0 2.5rem;
+    align-items: start;
+    width: 100rem;
+    max-width: calc(100% - 4rem);
+}
+
+    #admin_shell.active #admin_menu {
+        display: block;
+        position: sticky;
+        top: 1rem;
+        max-height: calc(100vh - 2rem);
+        overflow-y: auto;
+        padding: 1rem 0.75rem;
+        background-color: #1c1c1c;
+        border-radius: 4px;
+    }
+
+    #admin_shell.active #main_content_container {
+        grid-column: 2;
+    }
+
+#admin_menu label {
+    margin: 0 0.6rem 0.25rem 0.6rem;
+    font-size: 0.85rem;
+}
+
+#admin_menu select option {
+    background-color: #1c1c1c;
+}
+
+#admin_menu h3 {
+    margin: 1.25rem 0.6rem 0.25rem 0.6rem;
+    font-family: "Open Sans", Arial, Helvetica, sans-serif;
+    font-size: 0.85rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: rgba(255, 255, 255, 0.65);
+}
+
+#admin_menu ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+    #admin_menu li {
+        padding: 0;
+    }
+
+#admin_menu .admin_menu_tool {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    height: auto;
+    min-height: 2.6rem;
+    padding: 0.4rem 0.6rem;
+    box-shadow: none;
+    font-family: "Open Sans", Arial, Helvetica, sans-serif;
+    font-size: 0.95rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 1.3;
+    text-align: left;
+    text-transform: none;
+    white-space: normal;
+}
+
+    #admin_menu .admin_menu_tool .icon {
+        flex: 0 0 1.25rem;
+        text-align: center;
+        opacity: 0.7;
+    }
+
+    #admin_menu .admin_menu_tool .admin_menu_download {
+        margin-left: auto;
+        font-size: 0.8rem;
+    }
+
+    #admin_menu .admin_menu_tool:hover {
+        background-color: rgba(255, 255, 255, 0.1);
+        box-shadow: none;
+        color: #fff !important;
+    }
+
+    #admin_menu .admin_menu_tool.active {
+        background-color: #d90000;
+        font-weight: 600;
+    }
+
+        #admin_menu .admin_menu_tool.active .icon {
+            opacity: 1;
+        }
+
+    #admin_menu .admin_menu_tool:focus-visible,
+    #admin_menu_toggle:focus-visible {
+        outline: 2px solid #ffcc00;
+        outline-offset: 1px;
+    }
+
+/* The tools: no gap for a page header above them, and no empty Back button space */
+#admin_shell.active .weekend_agenda_container {
+    margin-top: 0;
+}
+
+#admin_shell #back_navigation_button:empty {
+    display: none;
+}
+
+#copy_email_list_status {
+    margin-left: 0.75rem;
+}
+
+/* Phones and tablets: the menu slides in from the left */
+@media screen and (max-width: 980px) {
+    #admin_shell.active {
+        display: block;
+        max-width: calc(100% - 3rem);
+    }
+
+        #admin_shell.active #admin_menu_toggle {
+            display: inline-block;
+            margin: 1rem 0 1.5rem 0;
+        }
+
+        #admin_shell.active #admin_menu {
+            position: fixed;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            width: 18rem;
+            max-width: 85vw;
+            max-height: none;
+            border-radius: 0;
+            z-index: 1001; /* above the page header */
+            visibility: hidden;
+            transform: translateX(-100%);
+            transition: transform 0.2s ease, visibility 0.2s;
+        }
+
+        #admin_shell.active.menu_open #admin_menu {
+            visibility: visible;
+            transform: none;
+        }
+
+        #admin_shell.active.menu_open #admin_menu_shade {
+            display: block;
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            left: 0;
+            z-index: 1000;
+            background-color: rgba(0, 0, 0, 0.65);
+        }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #admin_shell.active #admin_menu {
+        transition: none;
+    }
+}

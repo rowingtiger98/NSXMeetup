@@ -13,7 +13,6 @@ function RenderEventQuestions(event_id) {
 	    success: function(results) {
             if (results[0] == 'Pass') {
                 $("#main_content_container").html(results[1]);
-                RenderBackButton('backtomaineventtoolset', event_id);
                 ShowEventQuestionTypeSettings($("#question_add"));
                 // Delegated, so the buttons keep working after the list is redrawn
                 $("#question_tool")

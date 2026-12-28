@@ -173,6 +173,7 @@ function RenderAddNewSponsorInformation(event) {
           if (levels_link) {
             levels_link.onclick = function(click) {
               click.preventDefault();
+              MarkAdminTool('sponsorship_level_management');
               RenderSponsorshipManagementInterface(event_id);
             };
             return;

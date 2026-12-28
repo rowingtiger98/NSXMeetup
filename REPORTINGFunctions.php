@@ -29,8 +29,7 @@ function RenderEventReportMainBody() {
     }
     closeDB($conn);
 
-    $output_html =  '<div id="main" class="wrapper" event_id="'.$event_id.'">';
-    $output_html .= '<div class="inner">';
+    $output_html =  '<div id="registration_statistics_tool" event_id="'.(int)$event_id.'">';
 
     if ($event_name != 'Unknown Event Name') {
         $output_html .= '<h1 class="major">'.$event_name.' Registration Breakdown</h1>';
@@ -44,7 +43,6 @@ function RenderEventReportMainBody() {
         $output_html .= '<h3>ERROR</h3>Event ID ('.$event_id.') is an unknown event ID.';
     }
 
-    $output_html .= '</div>';
     $output_html .= '</div>';
 
 	$results[] = $output_html;

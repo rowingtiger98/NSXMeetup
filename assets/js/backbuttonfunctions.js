@@ -21,7 +21,11 @@ function RenderBackButton (action, event_id) {
 // Function: 	HandleBackButtonClick
 // Description: This function handles clicking the back button on the management interface.
 // -------------------------------------------------------------------------------------
-function HandleBackButtonClick() {
+function HandleBackButtonClick(event) {
+    event.preventDefault();
+    if (!ConfirmLeaveAdminPage()) { // changes that haven't been saved (adminmenu.js)
+        return;
+    }
     var action = $(this).attr('action');
     console.log('(HandleBackButtonClick) - Handle the',action,'action being clicked');
 
@@ -29,11 +33,6 @@ function HandleBackButtonClick() {
         var event_id = $(this).attr('event_id');
         console.log('Going to handle the back button click for', action, 'for EVENT ID = ', event_id);
         RenderFindEditRegistration(event_id);
-    }
-    else if (action === 'backtomaineventtoolset') {
-        var event_id = $(this).attr('event_id');
-        console.log('Going to handle the back button click for', action, 'for EVENT ID = ', event_id);
-        RenderSelectedEventToManage(event_id);
     }
     else if (action === 'backtofindeditregistration') {
         var event_id = $(this).attr('event_id');

@@ -23,7 +23,7 @@ if ($admin_rights == 'NOT SET') {
 		<meta name="keywords" content="" />
 		<link rel="stylesheet" href="assets/css/main.css" />
 		<link rel="stylesheet" href="assets/css/nsxmeetup.css?v=<?php echo filemtime(__DIR__.'/assets/css/nsxmeetup.css'); ?>" />
-        <link rel="stylesheet" href="assets/css/admintools.css" />
+        <link rel="stylesheet" href="assets/css/admintools.css?v=<?php echo filemtime(__DIR__.'/assets/css/admintools.css'); ?>" />
 		<script src='https://www.google.com/recaptcha/api.js'></script>
 	</head>
 	<body class="is-preload">
@@ -40,8 +40,12 @@ if ($admin_rights == 'NOT SET') {
 			<input type="hidden" id="csrf_token_field" value="<?php echo htmlspecialchars(app_csrf_token()); ?>" />
 			<div id="main" user_role="<?php echo $login_userid; ?>" class="wrapper" style="padding:2rem 0 2rem 0;">
 				<section class="wrapper" style="padding:2rem 0 2rem 0;">
-					<div id="main_content_container" class="inner">
-						<!-- <h3><?php echo $panel_name; ?> - <?php echo $login_username; ?> - <?php echo $admin_rights; ?> - <?php echo $login_userid; ?></h3> -->
+					<div id="admin_shell" class="inner">
+						<!-- Events You Manage and Overlord Tools: the tools menu, filled in and shown by assets/js/adminmenu.js -->
+						<button type="button" id="admin_menu_toggle" class="small" aria-expanded="false" aria-controls="admin_menu"><span class="icon solid fa-bars"></span> Tools</button>
+						<div id="admin_menu_shade"></div>
+						<nav id="admin_menu" aria-label="Tools"><div id="admin_menu_content"></div></nav>
+						<div id="main_content_container"></div>
 					</div>
 				</section>
 			</div>
@@ -62,6 +66,7 @@ if ($admin_rights == 'NOT SET') {
 			<script src="assets/js/mailer.js"></script>
 			<script src="assets/js/register.js"></script>
 			<script src="assets/js/account.js?v=<?php echo filemtime(__DIR__.'/assets/js/account.js'); ?>"></script>
+			<script src="assets/js/adminmenu.js?v=<?php echo filemtime(__DIR__.'/assets/js/adminmenu.js'); ?>"></script>
             <script src="assets/js/render.js"></script>
 			<script src="assets/js/stupidtable.js"></script>
             <script src="assets/js/sponsormanagement.js?v=<?php echo filemtime(__DIR__.'/assets/js/sponsormanagement.js'); ?>"></script>

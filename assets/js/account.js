@@ -6,6 +6,11 @@ function HandleMyAccountButtonActionClick(event) {
     event.preventDefault();
     var action = $(this).attr('action');
     console.log("Render the "+action+" section of the MyAccount page : HandleMyAccountButtonActionClick");
+    if (!ConfirmLeaveAdminPage()) { // changes that haven't been saved (adminmenu.js)
+        return;
+    }
+    StartAccountPage();
+    CloseAdminMenu();
     
     $('[id^="myaccount_link_"]').each(function() {
         $(this).removeClass("myaccount_link_active");
@@ -26,8 +31,7 @@ function HandleMyAccountButtonActionClick(event) {
         RenderMyAccountManage();
     }
     else if(action == 'overlord') {
-        console.log("RenderMyAccountOverLord()");
-		RenderMyAccountOverLord();
+        RenderOverlordTools();
     }
     else {
         console.log("ERROR CASE)");
@@ -36,68 +40,19 @@ function HandleMyAccountButtonActionClick(event) {
 
 // -------------------------------------------------------------------------------------
 // Function: 	HandleAccountManagementActionClick
-// Description: This function handles all the clicks that launch management interfaces.
+// Description: This function handles the clicks on the registrant list that open a
+//              registration. (The tools themselves open from the menu - adminmenu.js.)
 // -------------------------------------------------------------------------------------
 function HandleAccountManagementActionClick(event) {
     event.preventDefault();
     var action = $(this).attr('action');
     console.log("Render the "+action+" section of the MyAccount page");
 
-    //Render the find and Edit page upon click
-    if (action === 'find_edit_registration') {
-        var event_id = $(this).attr('event_id');
-        RenderFindEditRegistration(event_id);
-    }
-    else if (action === 'registration_statistics_information' ){
-        var event_id = $(this).attr('event_id');
-        RenderRegistrationStatistics(event_id);
-    }
-
-	else if (action === 'email_list_generation' ){
-        var event_id = $(this).attr('event_id');
-        RenderEmailListGeneration(event_id);
-    }
-
-	else if (action === 'render_participant_information' ){
+	if (action === 'render_participant_information' ){
         var event_id = $(this).attr('event_id');
 		var collect_payments = $(this).attr('collect_payments');
 		var participant_id = $(this).attr('participant_id');
         RenderParticipantInformation(event_id, participant_id, collect_payments);
-    }
-
-	else if (action === 'sponsor_management' ){
-        var event_id = $(this).attr('event_id');
-		RenderSponsorManagementInterface(event_id);
-    }	
-
-	else if (action === 'sponsorship_level_management' ){
-        var event_id = $(this).attr('event_id');
-		RenderSponsorshipManagementInterface(event_id);
-    }
-
-	else if (action === 'edit_event_settings' ){
-        var event_id = $(this).attr('event_id');
-		RenderEditEventSettings(event_id, 'settings');
-    }
-
-	else if (action === 'edit_event_payments' ){
-        var event_id = $(this).attr('event_id');
-		RenderEditEventSettings(event_id, 'payments');
-    }
-
-	else if (action === 'edit_registration_types' ){
-        var event_id = $(this).attr('event_id');
-		RenderRegistrationTypes(event_id);
-    }
-
-	else if (action === 'edit_weekend_events' ){
-        var event_id = $(this).attr('event_id');
-		RenderWeekendEvents(event_id);
-    }
-
-	else if (action === 'edit_form_questions' ){
-        var event_id = $(this).attr('event_id');
-		RenderEventQuestions(event_id);
     }
 }
 
@@ -512,15 +467,31 @@ function RenderEmailListGeneration(event_id) {
 	    success: function(data) {
 	  	  results = eval(data);
             $("#main_content_container").html(results[0]);
-            RenderBackButton('backtomaineventtoolset', event_id);
 
-            // var elms = document.querySelectorAll('[id="download_participants_csv"]');
-            // for (i = 0; i < elms.length; i++) {
-            //     elms[i].onclick = DownloadParticipantInformation;
-			// } 
+            $("#copy_email_list_button").on('click', CopyEmailList);
 
 	    },	
 	  });    
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	CopyEmailList
+// Description: The Copy Addresses button on the email list. If the browser won't let the
+//              page copy, the addresses are selected so they can be copied by hand.
+// -------------------------------------------------------------------------------------
+function CopyEmailList() {
+    var list = document.getElementById('participant_email_comma_sep_list');
+    var select = function() {
+        window.getSelection().selectAllChildren(list);
+        $("#copy_email_list_status").text('The addresses are selected - press Ctrl+C (or Command+C) to copy them.');
+    };
+    if (!navigator.clipboard) {
+        select();
+        return;
+    }
+    navigator.clipboard.writeText(list.textContent).then(function() {
+        $("#copy_email_list_status").text('Copied.');
+    }, select);
 }
 
 // -------------------------------------------------------------------------------------
@@ -536,7 +507,6 @@ function RenderRegistrationStatistics(event_id) {
 	    success: function(data) {
 	  	  results = eval(data);
             $("#main_content_container").html(results[0]);
-            RenderBackButton('backtomaineventtoolset', event_id);
 
             var elms = document.querySelectorAll('[id^="show_participants_list_button_"]');
             for (i = 0; i < elms.length; i++) {
@@ -566,7 +536,6 @@ function RenderSponsorManagementInterface(event_id) {
 	    success: function(data) {
 	  	  results = eval(data);
           $("#main_content_container").html(results[0]);
-          RenderBackButton('backtomaineventtoolset', event_id);
 
 		  var elms = document.querySelectorAll("[id='edit_sponsor_button']");
 		  console.log(elms.length);
@@ -599,7 +568,6 @@ function RenderSponsorshipManagementInterface(event_id) {
 	    success: function(data) {
 	  	  results = eval(data);
           $("#main_content_container").html(results[0]);
-          RenderBackButton('backtomaineventtoolset', event_id);
 
 		  var elms = document.querySelectorAll("[id='edit_sponsorship_level_button']");
 		  console.log(elms.length);
@@ -644,88 +612,6 @@ function ShowAndHideIncludedParticipants(event)
         });   
     }
  }
-
-// -------------------------------------------------------------------------------------
-// Function: 	RenderMyAccountManage
-// Description: This function renders the user information for a signed in user.
-// -------------------------------------------------------------------------------------
-function RenderMyAccountManage() {
-    var user_id = $("#session_information").attr('info_one');
-    var email = $("#session_information").attr('info_two');    
-    console.log('Entered RenderMyAccountInformation() with user_id = '+user_id+' and email = '+email+'');
-
-	$.ajax({
-	    url: 'ACCOUNTManagement.php',
-	    type: 'POST',
-	    data: {method: 'RenderMyAccountManage', user_id:user_id, email:email},
-	    success: function(data) {
-	  	  console.log(data);
-	  	  results = eval(data);
-          if (results[0] == 'Pass') {
-            $("#main_content_container").html(results[1]);
-          } else {
-            console.log('fail');
-          }
-
-          document.querySelector('[id="managed_event_selection_dropdown"]').onchange = HandleSelectedEventToManage;
-
-	    },	
-	  });		
-}
-
-// -------------------------------------------------------------------------------------
-// Function: 	HandleSelectedEventToManage
-// Description: This function calls the renderer the management page for the selected 
-//              event from the dropdown.
-// -------------------------------------------------------------------------------------
-function HandleSelectedEventToManage() {
-    var event_id = $(this).val();
-    RenderSelectedEventToManage(event_id);
-}
-
-// -------------------------------------------------------------------------------------
-// Function: 	RenderSelectedEventToManage
-// Description: This function renders the management page for the selected event.
-// -------------------------------------------------------------------------------------
-function RenderSelectedEventToManage(event_id) {
-    // var event_id = $(this).val();
-    console.log('render the management interface for the selected event = ' + event_id);
-    $("#managed_event_tools_section").attr('event_id', event_id);
-	$.ajax({
-	    url: 'ACCOUNTManagement.php',
-	    type: 'POST',
-	    data: {method: 'RenderManagementToolsSection', event_id:event_id},
-	    success: function(data) {
-	  	//   console.log(data);
-	  	  results = eval(data);
-          if (results[0] == 'Pass') {
-			// $("#managed_event_tools_section").html(results[1]);
-            $("#main_content_container").html(results[1]);
-
-            var elms = document.querySelectorAll('[id="admin_event_handler"]');
-			console.log('HERE', elms.length);
-            for (i = 0; i < elms.length; i++) {
-                elms[i].onclick = HandleAccountManagementActionClick;
-			}
-
-            document.querySelector('[id="render_local_attractions"]').onclick = RenderEditLocalAttraction;
-            // document.querySelector('[id="find_edit_registration"]').onclick = RenderFindEditRegistration;
-            // document.querySelector('[id="download_participant_information"]').onclick = DownloadParticipantInformation;
-            // document.querySelector('[id="edit_news_container_textarea"]').onclick = RenderEditNewsContainer;
-            document.querySelector('[id="download_labels_csv"]').onclick = Download_Labels_CSV;
-            // document.querySelector('[id="download_photonumber_csv"]').onclick = Download_Photo_Number_CSV;
-            // document.querySelector('[id="photo_numbers"]').onclick = WorkOnPhotoLables;
-			// document.querySelector('[id="edit_sponsor_information"]').onclick = RenderEditSponsorInformation;
-            // document.querySelector('[id="manage_swap_shop"]').onclick = Render_Swap_Shop_Manager;
-
-
-          } else {
-            // Say why instead of leaving the page blank (e.g. not an admin of this event)
-            $("#managed_event_tools_section").html('<p>'+$('<div>').text(results[1] && results[1][0] ? results[1][0] : 'This event could not be opened.').html()+'</p>');
-          }
-	    },	
-	  });	    
-}
 
 // -------------------------------------------------------------------------------------
 // Function: 	WorkOnPhotoLables
@@ -840,7 +726,6 @@ function RenderFindEditRegistration(event_id) {
 		}
 		// $("#details_info").html(results[0]);
 		$("#main_content_container").html(results[0]);
-		RenderBackButton('backtomaineventtoolset', event_id);
 		
 		document.querySelector('[id="participant_name_search"]').onkeyup = FilterParticipantSearch;
 		$("table").stupidtable();
@@ -1506,7 +1391,6 @@ function RenderEditLocalAttraction(event) {
         success: function(data) {
           results = eval(data);
           $("#main_content_container").html(results[0]);
-          RenderBackButton('backtomaineventtoolset', event_id);
 		  
 		  var elms = document.querySelectorAll('[id^="local_attraction_link_"]');
 		  for (i = 0; i < elms.length; i++) {
@@ -1541,7 +1425,7 @@ function RenderEditLocalAttraction(event) {
 			  }
 		   });
   
-		   $(document).on("click", ".read-more,.read-less", function () {
+		   $(document).off("click.read_more").on("click.read_more", ".read-more,.read-less", function () {
 			  $(this).closest(".add-read-more").toggleClass("show-less-content show-more-content");
 		   });		  		  
         }
@@ -1553,107 +1437,63 @@ function RenderEditLocalAttraction(event) {
 
 
 // -------------------------------------------------------------------------------------
-// Function: 	RenderMyAccountOverLord
-// Description: This function renders the user information for a signed in user.
+// Function: 	RenderCreateEvent
+// Description: The Create a New Event form (overlords only).
 // -------------------------------------------------------------------------------------
-function RenderMyAccountOverLord() {
-    var user_id = $("#session_information").attr('info_one');
-    var email = $("#session_information").attr('info_two');    
-    console.log('Entered RenderMyAccountOverLord() with user_id = '+user_id+' and email = '+email+'');
-
+function RenderCreateEvent() {
 	$.ajax({
-	    url: 'ACCOUNTManagement.php',
-	    type: 'POST',
-	    data: {method: 'RenderMyAccountOverLord'},
-	    success: function(data) {
-	  	  console.log(data);
-	  	  results = eval(data);
-          if (results[0] == 'Pass') {
-            $("#main_content_container").html(results[1]);
-          } else {
-            console.log('fail');
-          }
-
-		  var elms = document.querySelectorAll("[id='overlord_tools_button']");
-		  for(var i = 0; i < elms.length; i++) {
-			  elms[i].onclick = RenderOverLordTool;
-		  }		  
-	    },	
-	  });		
-}
-
-// -------------------------------------------------------------------------------------
-// Function: 	RenderOverLordTool
-// Description: This function renders the individual OVERLORD tools as clicked.
-// -------------------------------------------------------------------------------------
-function RenderOverLordTool() {
-	var action = $(this).attr('action');
-	console.log(action);
-	if (action == 'create_event') {
-		$.ajax({
-			url: 'ACCOUNTManagement.php',
-			type: 'POST',
-			data: {method: 'CreateEnterNewEventPage'},
-			success: function(data) {
-			  results = eval(data);
-			  $("#details_info").html(results[0]);
-
-			  document.querySelector('[id="create_new_event_button"]').onclick = ValidateAndEnterNewEventToDatabase;
-
-			}
-		  });	
-	} else {
-		console.log('Unsupported Option');
-	}
-}
-
-// -------------------------------------------------------------------------------------
-// Function: 	EnterNewEventToDatabase
-// Description: This function enters a new event into the database.
-// -------------------------------------------------------------------------------------
-async function ValidateAndEnterNewEventToDatabase() {
-	// $("#main_event_creation_container").html("<h2>Processing....</h2>");
-	console.log('Enter a new event into the database.')
-	entered = false;
-	await EnterNewEventToDatabase()
-	.then((data) => {
-		console.log(data);
-		database_results = eval(data);
-		if (database_results[0] === "success") {
-			console.log('Event successfully created...');
-			new_path = database_results[1]
-			entered = true;
-		} else {
-			console.log('driver1 failure');
-			entered = false;
+		url: 'ACCOUNTManagement.php',
+		type: 'POST',
+		data: {method: 'CreateEnterNewEventPage'},
+		success: function(data) {
+			var results = eval(data);
+			$("#main_content_container").html(results[0]);
+			document.querySelector('[id="create_new_event_button"]').onclick = ValidateAndEnterNewEventToDatabase;
 		}
-	})
-	.catch((error) => {
-		console.log(error)
-	})
-	
-	if (entered) {
-		console.log('The event was successfully created, now, create the directory path at /events/', new_path);
-		await CreateNewDirectoryPath(new_path)
-		.then((data) => {
-			console.log(data);
-			create_path_results = eval(data);
-			// if (database_results[0] === "success") {
-			// 	console.log('Event successfully created...');
-			// 	new_path = database_results[1]
-			// 	entered = true;
-			// } else {
-			// 	console.log('driver1 failure');
-			// 	entered = false;
-			// }
-		})
-		.catch((error) => {
-			console.log(error)
-		})
+	});
+}
 
-	} else {
-		console.log('The event was NOT created successfully, do NOT create the event directory')
+// -------------------------------------------------------------------------------------
+// Function: 	ValidateAndEnterNewEventToDatabase
+// Description: Creates the event in the database and then its events/<directory>/ folder,
+//              and says what happened above the button.
+// -------------------------------------------------------------------------------------
+async function ValidateAndEnterNewEventToDatabase(event) {
+	event.preventDefault();
+	var button = $(this);
+	if (button.hasClass('disabled')) {
+		return;
 	}
+	button.addClass('disabled').text('Creating...');
+	$("#create_event_messages").empty();
+
+	var created = false;
+	try {
+		var results = eval(await EnterNewEventToDatabase());
+		if (results[0] !== 'success') {
+			ShowCreateEventMessages([results[1]], true);
+		} else {
+			created = true;
+			ShowCreateEventMessages(['The event was created.'].concat(JSON.parse(results[2] || '[]')), false);
+			var folder = eval(await CreateNewDirectoryPath(results[1]));
+			ShowCreateEventMessages([folder[1]], folder[0] !== 'pass');
+		}
+	} catch (error) {
+		console.log(error);
+		ShowCreateEventMessages([created ? 'The event was created, but its folder could not be.' : 'The event could not be created. Please try again.'], true);
+	}
+
+	if (created) { // left disabled, so it isn't created twice
+		button.text('Event Created');
+	} else {
+		button.removeClass('disabled').text('Create New Event');
+	}
+}
+
+function ShowCreateEventMessages(messages, is_error) {
+	messages.forEach(function(message) {
+		$("#create_event_messages").append($('<p>').addClass(is_error ? 'event_settings_error' : 'event_settings_success').text(message));
+	});
 }
 
 /* -------------------------------------------------------------------------------------------------------- */

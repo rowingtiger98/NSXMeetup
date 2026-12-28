@@ -156,8 +156,7 @@ function RenderEditIndividualSponsorInformation() {
 	$output_html = '<div id="individual_sponsor_edit_container" sponsor_id="'.$sponsor_id.'" event_id="'.$event_id.'" csrf_token="'.$h(app_csrf_token()).'" class="row gtr-50">';
     $output_html .= '<div id="back_navigation_button"></div>';   
     $output_html .= '<div class="col-12 col-12-small">';
-    $output_html .= '<p>This is the sponsor management interface. Here, you will be able to edit the properties of all the existing sponsors in the le Tour de Femme
-    sponsors database. These properties include the basic things, such as name and web link information for a sponsor, to advanced details such as sposnorship level and logos.
+    $output_html .= '<p>This is the sponsor management interface. Here, you will be able to edit the properties of all the existing sponsors for this event. These properties include the basic things, such as name and web link information for a sponsor, to advanced details such as sponsorship level and logos.
     Additionally, you will be able to set the active status of a current or past sponsor. Only active sponsors are displayed on the web site. Finally, you will be able
     to enter details for new sponsors as we gain them.</p>';
     $output_html .= '</div>';

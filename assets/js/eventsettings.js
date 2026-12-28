@@ -14,7 +14,6 @@ function RenderEditEventSettings(event_id, tool) {
 	    success: function(results) {
             if (results[0] == 'Pass') {
                 $("#main_content_container").html(results[1]);
-                RenderBackButton('backtomaineventtoolset', event_id);
                 document.querySelector('[id="save_event_settings_button"]').onclick = SaveEventSettings;
                 if (document.querySelector('[id="event_setting_frontpage_upload"]')) { // only on the settings form
                     document.querySelector('[id="event_setting_frontpage_upload"]').onchange = UploadFrontpageImage;
