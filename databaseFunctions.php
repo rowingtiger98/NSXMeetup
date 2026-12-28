@@ -107,6 +107,27 @@ function IntegerList($list) {
   return $ids ? implode(',', $ids) : '0';
 }
 
+/* ************************************************************************ */
+/* Function:    ParticipantsHaveColumn                                      */
+/* Description: Whether nsx_meetup_participants has the column yet - for    */
+/*              columns added by a migration (migrations/), so the site     */
+/*              keeps working until it has been run.                        */
+/* Returns:     bool                                                        */
+/* ************************************************************************ */
+function ParticipantsHaveColumn(PDO $pdo, $column) {
+    static $known = [];
+    if (!isset($known[$column])) {
+        try {
+            $stmt = $pdo->prepare('SHOW COLUMNS FROM `nsx_meetup_participants` LIKE ?');
+            $stmt->execute([$column]);
+            $known[$column] = (bool)$stmt->fetch();
+        } catch (PDOException $e) {
+            $known[$column] = false;
+        }
+    }
+    return $known[$column];
+}
+
 /* *********************************************************** */
 /* Funciton:    closeDB                                        */
 /* Description: This function closes the database in use.      */

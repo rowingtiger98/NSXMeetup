@@ -132,6 +132,20 @@ function app_url(string $path): string
 }
 
 /**
+ * Where the header's Home link goes: the event's own page (events/<dir>/) from any
+ * page in an event's folder, and the main site page from everywhere else.
+ */
+function app_home_url(): string
+{
+    $script_dir = realpath(dirname($_SERVER['SCRIPT_FILENAME'] ?? ''));
+    $events_dir = realpath(__DIR__ . '/events');
+    if ($script_dir && $events_dir && dirname($script_dir) === $events_dir) {
+        return app_url('events/' . rawurlencode(basename($script_dir)) . '/');
+    }
+    return app_url('index.php');
+}
+
+/**
  * A full URL (https://host/site/...) for a site-relative path, for links and
  * images that have to work in an email too. Falls back to app_url()'s
  * site-relative URL when there's no host (e.g. run from the command line).

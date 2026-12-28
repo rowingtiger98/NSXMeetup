@@ -923,7 +923,9 @@ function UpdateRegistrantStatus(participant_id, paid) {
 // Function: 	DeleteRegistrant
 // Description: The first click on a registrant's trash can asks for confirmation on the
 //              button itself; a second click within a few seconds deletes the
-//              registration (REGISTRANTManagement.php) and removes its row.
+//              registration (REGISTRANTManagement.php) and removes its row. Deleting a
+//              driver who has a passenger also deletes the passenger - the server answers
+//              'Confirm' first, and the passenger is only deleted after Delete Both.
 // -------------------------------------------------------------------------------------
 function DeleteRegistrant(event) {
     event.preventDefault();
@@ -938,18 +940,32 @@ function DeleteRegistrant(event) {
         }, 4000);
         return;
     }
-    button.removeClass('confirming').addClass('disabled');
+    button.removeClass('confirming');
+    SendDeleteRegistrant(button, '');
+}
 
-    var row = button.closest('tr');
+// Sends the delete; confirm_passenger is the passenger's ID once the admin has agreed to delete them too
+function SendDeleteRegistrant(button, confirm_passenger) {
+    button.addClass('disabled');
     $.ajax({
         url: 'REGISTRANTManagement.php',
         type: 'POST',
         dataType: 'json',
-        data: {method: 'DeleteRegistrant', event_id: $("#edit_find_user_registration").attr('event_id'), participant_id: button.attr('participant_id'), csrf_token: $("#edit_find_user_registration").attr('csrf_token')},
+        data: {method: 'DeleteRegistrant', event_id: $("#edit_find_user_registration").attr('event_id'), participant_id: button.attr('participant_id'),
+               confirm_passenger: confirm_passenger, csrf_token: $("#edit_find_user_registration").attr('csrf_token')},
         success: function(results) {
-            if (results[0] == 'Pass') {
-                ShowRegistrantListMessage(results[1], false);
-                row.fadeOut(300, function() { row.remove(); });
+            if (results[0] == 'Confirm') {
+                AskDeleteRegistrantPassenger(button, results[1]);
+            } else if (results[0] == 'Pass') {
+                var info = results[1] || {};
+                ShowRegistrantListMessage(info.message || 'The registration has been deleted.', false);
+                (info.removed || [button.attr('participant_id')]).forEach(function(id) {
+                    var row = $('#participant_checkin_table tr[registrant_id="' + id + '"]');
+                    row.fadeOut(300, function() { row.remove(); });
+                });
+                if (info.unlinked) {  // their driver no longer has a passenger
+                    $('#participant_checkin_table tr[registrant_id="' + info.unlinked + '"] .registrant_travel_with').remove();
+                }
             } else {
                 ShowRegistrantListMessage([].concat(results[1]).join(' '), true);
             }
@@ -960,6 +976,27 @@ function DeleteRegistrant(event) {
         complete: function() {
             button.removeClass('disabled');
         }
+    });
+}
+
+// Deleting a driver who has a passenger: Delete Both (sends the delete again, naming the
+// passenger) or Cancel - nothing is deleted until Delete Both
+function AskDeleteRegistrantPassenger(button, info) {
+    var box = $('<div class="event_settings_error registrant_delete_both">');
+    box.append($('<p>').text(info.message + ' Delete both?'));
+    var both = $('<a href="#" class="button small primary">Delete Both</a>');
+    var cancel = $('<a href="#" class="button small" style="margin-left:0.5em;">Cancel</a>');
+    box.append(both, cancel);
+    $("#registrant_list_messages").html(box);
+    $("#registrant_list_messages")[0].scrollIntoView({block: 'nearest'});
+    both.on('click', function(event) {
+        event.preventDefault();
+        $("#registrant_list_messages").empty();
+        SendDeleteRegistrant(button, info.passenger_id);
+    });
+    cancel.on('click', function(event) {
+        event.preventDefault();
+        ShowRegistrantListMessage('Nothing was deleted.', false);
     });
 }
 
@@ -1141,9 +1178,121 @@ function RenderParticipantInformation(event_id, participant_id, collect_payment,
         RenderBackButton(back_button_action, event_id);
 
 		document.querySelector('[id="edit_participant_information_button"]').onclick = RenderEditParticipantInformation;
+		LoadAddPassengerButton(event_id, participant_id, collect_payment);
 
 	  }
 	});	
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	LoadAddPassengerButton
+// Description: Adds the Add Passenger button under Edit Information when a passenger
+//              can be added to this registrant - someone driving with no second person
+//              yet (RenderAddPassengerButton in AddPassenger.php decides).
+// -------------------------------------------------------------------------------------
+function LoadAddPassengerButton(event_id, participant_id, collect_payment) {
+	$.ajax({
+		url: 'AddPassenger.php',
+		type: 'POST',
+		data: {method: 'RenderAddPassengerButton', event_id: event_id, participant_id: participant_id},
+		success: function(response) {
+			var results = MyAccountResults(response);
+			if (results[0] == 'Pass' && results[1]) {
+				$("#edit_participant_information_button").after(results[1]);
+				$("#add_passenger_button").on('click', function(event) {
+					event.preventDefault();
+					RenderAddPassengerForm(event_id, participant_id, collect_payment);
+				});
+			}
+		}
+	});
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	RenderAddPassengerForm
+// Description: Shows the Add Passenger form (RenderAddPassenger in AddPassenger.php):
+//              passenger or child, contact details, registration type and the event's
+//              questions, with the balance preview shared with Edit Information.
+// -------------------------------------------------------------------------------------
+function RenderAddPassengerForm(event_id, participant_id, collect_payment) {
+	$.ajax({
+		url: 'AddPassenger.php',
+		type: 'POST',
+		data: {method: 'RenderAddPassenger', event_id: event_id, participant_id: participant_id},
+		success: function(response) {
+			var results = MyAccountResults(response);
+			if (results[0] != 'Pass') {
+				RenderParticipantInformation(event_id, participant_id, collect_payment, []);
+				alert([].concat(results[1] || ['The passenger form could not be loaded.']).join(' '));
+				return;
+			}
+			$("#main_content_container").html(results[1]);
+			$("#add_passenger_same_address").on('change', function() {
+				var box = $(this);
+				['street', 'city', 'state', 'zip'].forEach(function(key) {
+					$("#add_passenger_" + key).val(box.is(':checked') ? box.attr(key) : '').prop('readonly', box.is(':checked'));
+				});
+			});
+			$("#edit_registration_type").on('change', UpdateEditBalancePreview);
+			$('[id^="info_checkbox_field_driver1_"], [id^="info_question_select_field_driver1_"]').on('change', UpdateEditBalancePreview);
+			UpdateEditBalancePreview();
+			$("#save_add_passenger_button").on('click', function(event) {
+				event.preventDefault();
+				SaveAddPassenger($(this), event_id, participant_id, collect_payment);
+			});
+			$("#cancel_add_passenger_button").on('click', function(event) {
+				event.preventDefault();
+				RenderParticipantInformation(event_id, participant_id, collect_payment, []);
+			});
+			window.scrollTo(0, 0);
+		}
+	});
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	SaveAddPassenger
+// Description: Sends the Add Passenger form to SaveAddPassenger. On success, goes back
+//              to the driver's page with what happened (balance, email sent).
+// -------------------------------------------------------------------------------------
+function SaveAddPassenger(button, event_id, participant_id, collect_payment) {
+	if (button.hasClass('disabled')) {
+		return;
+	}
+	var data = {method: 'SaveAddPassenger', event_id: event_id, participant_id: participant_id,
+	            role: $('input[name="add_passenger_role"]:checked').val() || ''};
+	$("#add_passenger_form .add_passenger_field").each(function() {
+		data[$(this).attr('key')] = $(this).val() || '';
+	});
+	if ($("#edit_registration_type").length) {
+		data.registration_type = $("#edit_registration_type").val() || '';
+	}
+	$('[id^="info_checkbox_field_driver1_"]').each(function() {
+		data['answers[' + $(this).attr('key') + ']'] = this.checked ? 'yes' : 'no';
+	});
+	$('[id^="info_question_select_field_driver1_"]').each(function() {
+		data['answers[' + $(this).attr('key') + ']'] = $(this).val() || '';
+	});
+
+	button.addClass('disabled').text('Adding...');
+	$.ajax({
+		url: 'AddPassenger.php',
+		type: 'POST',
+		data: data,
+		success: function(response) {
+			var results = MyAccountResults(response);
+			if (results[0] == 'Pass') {
+				RenderParticipantInformation(event_id, participant_id, collect_payment, [].concat(results[1]));
+			} else {
+				ShowEditParticipantMessages([].concat(results[1] || ['The passenger could not be added.']), true);
+			}
+		},
+		error: function() {
+			ShowEditParticipantMessages(['The passenger could not be added. Please try again.'], true);
+		},
+		complete: function() {
+			button.removeClass('disabled').text('Add Passenger');
+		}
+	});
 }
 
 
