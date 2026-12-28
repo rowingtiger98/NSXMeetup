@@ -1,7 +1,7 @@
-<?php require_once __DIR__ . '/SessionBootstrap.php'; // for app_url() ?>
+<?php require_once __DIR__ . '/SessionBootstrap.php'; // for app_url(), app_home_url() ?>
 <nav>
     <ul class="nav">
-        <li><a href="<?php echo htmlspecialchars(app_url('index.php')); ?>">Home</a></li>  <!-- the main site, also from an event's pages -->
+        <li><a href="<?php echo htmlspecialchars(app_home_url()); ?>">Home</a></li>  <!-- the event's page from an event's pages, otherwise the main site -->
         <?php if (!empty($header_contact_link)) { // the main page has no #details - its link drops to Get in Touch ?>
         <li><a href="#contact">Contact</a></li>
         <?php } else { ?>
