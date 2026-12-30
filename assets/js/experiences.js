@@ -1,9 +1,10 @@
 // -------------------------------------------------------------------------------------
 // Function: 	RenderWeekendEvents
 // Description: This function renders the Add / Edit Agenda Events tool for an event
-//              (EXPERIENCEManagement.php).
+//              (EXPERIENCEManagement.php). status_message (optional) is shown at the
+//              top, after an import.
 // -------------------------------------------------------------------------------------
-function RenderWeekendEvents(event_id) {
+function RenderWeekendEvents(event_id, status_message) {
     console.log('Render the agenda events for event id = ', event_id);
 	$.ajax({
 	    url: 'EXPERIENCEManagement.php',
@@ -15,6 +16,7 @@ function RenderWeekendEvents(event_id) {
                 $("#main_content_container").html(results[1]);
                 // Delegated, so the buttons keep working after the list is redrawn
                 $("#experience_tool")
+                    .on('click', '#import_agenda_events_link', RenderImportPage)
                     .on('click', '#experience_add_button', AddWeekendEvent)
                     .on('change', '.experience_display_checkbox', SetWeekendEventDisplay)
                     .on('click', '.experience_edit_button', OpenWeekendEventEdit)
@@ -27,6 +29,9 @@ function RenderWeekendEvents(event_id) {
                     .on('change', '[experience_file="banner"]', PreviewWeekendEventBanner)
                     .on('click', '.experience_save_button', SaveWeekendEvent)
                     .on('click', '.experience_delete_button', DeleteWeekendEvent);
+                if (status_message) {
+                    ShowUploadStatus($("#agenda_import_status"), status_message, false);
+                }
             } else {
                 $("#main_content_container").html('<p class="event_settings_error">' + EscapeRegTypeText([].concat(results[1]).join(' ')) + '</p>');
             }

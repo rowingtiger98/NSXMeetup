@@ -29,7 +29,7 @@ var ADMIN_SELF_SAVING_FIELDS = '#participant_name_search, #my_account_password_c
     + '[id^="participant_paid_checkbox_"], .event_banner_show_checkbox, .event_banner_frontpage_checkbox, input[type="file"][id$="_upload"], '
     + '#edit_sponsor_logo, #sponsor_management_interface input, #sponsorship_level_management_interface input';
 // Requests that save a whole form
-var ADMIN_FORM_SAVES = /^(SaveEventSettings|SaveRegistrant|SaveAddPassenger|(Add|Save)(RegistrationType|WeekendEvent|EventQuestion)|Update(Sponsor|SponsorshipLevel)Details|EnterNew\w+|SaveMy\w+|ChangeMyPassword)$/;
+var ADMIN_FORM_SAVES = /^(SaveEventSettings|SaveRegistrant|SaveAddPassenger|(Add|Save)(RegistrationType|WeekendEvent|EventQuestion)|Update(Sponsor|SponsorshipLevel)Details|EnterNew\w+|Import\w+|SaveMy\w+|ChangeMyPassword)$/;
 
 var admin_page_requests = [];   // the open page's loading requests
 var admin_changed_fields = [];  // fields typed in or picked since the last save

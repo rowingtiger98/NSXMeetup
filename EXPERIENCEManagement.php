@@ -17,9 +17,12 @@
 require_once __DIR__ . '/eventAdmin.php';
 require_once __DIR__ . '/eventImages.php';  // EventExperienceBannerDirectory(), ExperienceBannerURL(), CheckFrontpageImageUpload(), SaveFrontpageImage()
 
+require_once __DIR__ . '/importFunctions.php';
+
 app_session_start();
 
-const EXPERIENCE_METHODS = ['RenderWeekendEvents', 'AddWeekendEvent', 'SaveWeekendEvent', 'SetWeekendEventDisplay', 'DeleteWeekendEvent'];
+const EXPERIENCE_METHODS = ['RenderWeekendEvents', 'AddWeekendEvent', 'SaveWeekendEvent', 'SetWeekendEventDisplay', 'DeleteWeekendEvent',
+                            'RenderImportWeekendEventsSection', 'ImportWeekendEvents'];
 
 const EXPERIENCE_TITLE_MAX    = 256;  // EXPERIENCE_Title is varchar(256)
 const EXPERIENCE_NAME_MAX     = 32;   // EXPERIENCE_Name is varchar(32) - a short key for the agenda's HTML ids, made from the title
@@ -369,6 +372,9 @@ function RenderWeekendEvents() {
     }
     $output_html .= '<div id="experience_tool" event_id="'.(int)$event['EVENT_ID'].'" csrf_token="'.$h(app_csrf_token()).'">';
 
+    $output_html .= '<p><a href="#" id="import_agenda_events_link" class="button" event_id="'.(int)$event['EVENT_ID'].'">Import Agenda Events</a></p>';
+    $output_html .= '<p id="agenda_import_status"></p>';
+
     $output_html .= '<h3>Add a Agenda Event</h3>';
     $output_html .= '<div id="experience_add" class="regtype_item">';
     $output_html .= RenderExperienceFields('experience_new', $event, true);
@@ -534,4 +540,159 @@ function DeleteWeekendEvent() {
     DeleteExperienceBanner($row['EXPERIENCE_Banner_Image'], $row['EXPERIENCE_ID']);
 
     EventAdminRespond('Pass', RenderExperienceList($pdo, $event['EVENT_ID']));
+}
+
+/* ************************************************************************ */
+/* Function:    ImportableWeekendEvents                                     */
+/* Description: The agenda events of the other events the logged-in user    */
+/*              manages. Those with the same title are all listed when they */
+/*              are from one event (e.g. a breakfast each day), but only    */
+/*              from the most recent event that has them.                   */
+/* Returns:     array of rows by EXPERIENCE_ID, most recent event first,    */
+/*              then in agenda order - each with EVENT_Name (the event it's */
+/*              from), 'new_date' (the same day of this event as it was of  */
+/*              that one, or '' if this event is shorter) and               */
+/*              'already_added' (this event has one with that title - and   */
+/*              date, when there are several to choose from).               */
+/* ************************************************************************ */
+function ImportableWeekendEvents(PDO $pdo, array $event) {
+    $event_id = (int)$event['EVENT_ID'];
+    $events = EventsToImportFrom($pdo, $event_id);
+    $by_event = [];
+    foreach ($pdo->query('SELECT * FROM nsx_meetup_experiences WHERE EVENT_ID IN ('.implode(',', array_merge([$event_id], array_keys($events))).')
+                          ORDER BY EXPERIENCE_Date, EXPERIENCE_Start_Time, EXPERIENCE_ID')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $row['EXPERIENCE_Title'] = ExperienceText($row['EXPERIENCE_Title']);
+        $key = ImportNameKey($row['EXPERIENCE_Title']);
+        if ($key !== '') {
+            $by_event[(int)$row['EVENT_ID']][$key][] = $row;
+        }
+    }
+    $current = $by_event[$event_id] ?? [];
+
+    $importable = [];
+    $found = [];
+    foreach ($events as $id => $from) {
+        $rows = [];
+        foreach ($by_event[$id] ?? [] as $key => $same_title) {
+            if (isset($found[$key])) {
+                continue;
+            }
+            $found[$key] = true;
+            $current_dates = array_map('ExperienceDate', array_column($current[$key] ?? [], 'EXPERIENCE_Date'));
+            foreach ($same_title as $row) {
+                $new_date = '';
+                if (ExperienceDate($row['EXPERIENCE_Date']) !== '' && ExperienceDate($from['EVENT_Start_Date']) !== '') {
+                    $days = (int)(new DateTime($from['EVENT_Start_Date']))->diff(new DateTime($row['EXPERIENCE_Date']))->format('%r%a');
+                    $new_date = date('Y-m-d', strtotime($event['EVENT_Start_Date'].' '.sprintf('%+d', $days).' days'));
+                    if ($new_date < $event['EVENT_Start_Date'] || $new_date > $event['EVENT_End_Date']) {
+                        $new_date = '';
+                    }
+                }
+                $rows[(int)$row['EXPERIENCE_ID']] = $row + ['EVENT_Name' => $from['EVENT_Name'], 'new_date' => $new_date,
+                    'already_added' => count($same_title) > 1 ? in_array($new_date, $current_dates, true) : (bool)$current_dates];
+            }
+        }
+        uasort($rows, function ($a, $b) {  // back into agenda order
+            return [(string)$a['EXPERIENCE_Date'], (string)$a['EXPERIENCE_Start_Time']] <=> [(string)$b['EXPERIENCE_Date'], (string)$b['EXPERIENCE_Start_Time']];
+        });
+        $importable += $rows;
+    }
+    return $importable;
+}
+
+/* ************************************************************************ */
+/* Function:    RenderImportWeekendEventsSection                            */
+/* Description: The Import Agenda Events page: past agenda events to tick,  */
+/*              each with its date at this event.                           */
+/* Returns:     JSON ['Pass', HTML] or ['Fail', [messages]]                 */
+/* ************************************************************************ */
+function RenderImportWeekendEventsSection() {
+    list($pdo, $event) = ExperienceLoadEvent(false);
+    $h = function ($s) { return htmlspecialchars(ExperienceText($s), ENT_QUOTES); };
+    $output_html = ImportPageStart('Import Agenda Events', $event['EVENT_ID']);
+
+    if (ExperienceDate($event['EVENT_Start_Date']) === '' || ExperienceDate($event['EVENT_End_Date']) === '') {
+        EventAdminRespond('Pass', $output_html.'<p class="event_settings_error">Agenda events can\'t be imported until this event\'s start and end dates are set. Set them in Event Settings, then come back.</p></div>');
+    }
+    $importable = ImportableWeekendEvents($pdo, $event);
+    if (!$importable) {
+        EventAdminRespond('Pass', $output_html.'<p>There are no agenda events to import. None of the other events you manage have any yet.</p></div>');
+    }
+
+    $output_html .= '<p>These are the agenda events of the other events you manage. One used at more than one event is listed from the most recent. '
+                   .'Tick the ones to add to '.$h($event['EVENT_Name']).' and check their dates: each is set to the same day of the event as last time. '
+                   .'Everything else is copied, including the times, description and banner, so changing them here won\'t change the other event. '
+                   .'They are added as hidden: tick Show in the list when you\'ve checked the details.</p>';
+    $output_html .= '<div class="table-wrapper"><table id="import_table"><thead><tr><th>Title</th><th>Last Event</th><th>Was</th><th>New Date</th></tr></thead><tbody>';
+    foreach ($importable as $id => $row) {
+        $date = ExperienceDate($row['EXPERIENCE_Date']);
+        $time = ExperienceTimeLabel($row['EXPERIENCE_Start_Time']);
+        $output_html .= '<tr'.($row['already_added'] ? ' class="import_already_added"' : '').'>'.ImportNameCell($id, $row['EXPERIENCE_Title'], $row['already_added']);
+        $output_html .= '<td>'.$h($row['EVENT_Name']).'</td>';
+        $output_html .= '<td>'.($date !== '' ? date('D, M j', strtotime($date)) : 'No date').($time !== '' ? '<br>'.$time : '').'</td>';
+        $output_html .= '<td>'.($row['already_added'] ? 'Already added'
+                                                      : '<input type="date" id="import_value_'.$id.'" value="'.$row['new_date'].'" min="'.$h($event['EVENT_Start_Date']).'" max="'.$h($event['EVENT_End_Date']).'" aria-label="New date for '.$h($row['EXPERIENCE_Title']).'">').'</td></tr>';
+    }
+    $output_html .= '</tbody></table></div>'.ImportPageButtons().'</div>';
+
+    EventAdminRespond('Pass', $output_html);
+}
+
+/* ************************************************************************ */
+/* Function:    ImportWeekendEvents                                         */
+/* Description: Adds the chosen past agenda events (experiences[            */
+/*              EXPERIENCE_ID] = date) to the posted event, hidden, each    */
+/*              with its own copy of the banner. All are added or none.     */
+/* Returns:     JSON ['Pass', message] or ['Fail', [messages]]              */
+/* ************************************************************************ */
+function ImportWeekendEvents() {
+    list($pdo, $event) = ExperienceLoadEvent(true);
+    if (ExperienceDate($event['EVENT_Start_Date']) === '' || ExperienceDate($event['EVENT_End_Date']) === '') {
+        EventAdminRespond('Fail', ['Set this event\'s start and end dates first.']);
+    }
+    $chosen = (isset($_POST['experiences']) && is_array($_POST['experiences'])) ? $_POST['experiences'] : [];
+    $importable = ImportableWeekendEvents($pdo, $event);
+
+    $errors = $chosen ? [] : ['Please select at least one agenda event.'];
+    foreach ($chosen as $id => $date) {
+        if (!isset($importable[$id])) {
+            $errors[] = 'One of the selected agenda events is no longer available. Reload the page and try again.';
+        } elseif ($importable[$id]['already_added']) {
+            $errors[] = $importable[$id]['EXPERIENCE_Title'].' has already been added to this event.';
+        } elseif (!is_string($date) || ExperienceDate($date) !== $date || $date === '' || $date < $event['EVENT_Start_Date'] || $date > $event['EVENT_End_Date']) {
+            $errors[] = 'Please choose a date during the event for '.$importable[$id]['EXPERIENCE_Title'].'.';
+        }
+    }
+    if ($errors) {
+        EventAdminRespond('Fail', $errors);
+    }
+
+    $without_banner = [];
+    RunImport($pdo, $event['EVENT_ID'], 'agenda events', function (array &$copied) use ($pdo, $event, $chosen, $importable, &$without_banner) {
+        $text = function ($value) { return $value === null ? null : ExperienceText($value); };
+        $insert = $pdo->prepare('INSERT INTO nsx_meetup_experiences (EVENT_ID, EXPERIENCE_Display, EXPERIENCE_Title, EXPERIENCE_Name, EXPERIENCE_Description, EXPERIENCE_Date, EXPERIENCE_Start_Time, EXPERIENCE_Stop_Time, EXPERIENCE_Phone, EXPERIENCE_Email, EXPERIENCE_Location, EXPERIENCE_weblink) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $set_banner = $pdo->prepare('UPDATE nsx_meetup_experiences SET EXPERIENCE_Banner_Image = ? WHERE EXPERIENCE_ID = ?');
+        foreach ($chosen as $id => $date) {
+            $row = $importable[$id];
+            $insert->execute([$event['EVENT_ID'], $row['EXPERIENCE_Title'], ExperienceUniqueName($pdo, $event['EVENT_ID'], $row['EXPERIENCE_Title']), $text($row['EXPERIENCE_Description']),
+                              $date, $row['EXPERIENCE_Start_Time'], $row['EXPERIENCE_Stop_Time'], $text($row['EXPERIENCE_Phone']), $text($row['EXPERIENCE_Email']),
+                              $text($row['EXPERIENCE_Location']), $text($row['EXPERIENCE_weblink'])]);
+            $new_id = (int)$pdo->lastInsertId();
+
+            $banner = trim((string)$row['EXPERIENCE_Banner_Image']);
+            if (strpos($banner, 'events/') === 0) {  // older banners, in the shared folder, are never deleted and stay shared
+                $banner = CopyImportedImage($copied, $banner, $event, EventExperienceBannerDirectory($event['EVENT_Directory']), 'experience_'.$new_id);
+                if ($banner === '') {
+                    $without_banner[] = $row['EXPERIENCE_Title'];
+                }
+            }
+            if ($banner !== '') {
+                $set_banner->execute([$banner, $new_id]);
+            }
+        }
+    });
+
+    $count = count($chosen);
+    EventAdminRespond('Pass', ($count === 1 ? '1 agenda event was imported. It is' : $count.' agenda events were imported. They are').' hidden until you tick Show in the list below.'
+                             .($without_banner ? ' The banner could not be copied for: '.implode(', ', $without_banner).'.' : ''));
 }

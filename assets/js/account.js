@@ -523,9 +523,10 @@ function RenderRegistrationStatistics(event_id) {
 
 // -------------------------------------------------------------------------------------
 // Function: 	RenderSponsorManagementInterface
-// Description: This function renders sponsor management interface section.
+// Description: This function renders sponsor management interface section. status_message
+//              (optional) is shown above the list, e.g. after an import.
 // -------------------------------------------------------------------------------------
-function RenderSponsorManagementInterface(event_id) {
+function RenderSponsorManagementInterface(event_id, status_message) {
 	active_id_number = $("#session_information").attr('info_one');
 	active_user = $("#session_information").attr('info_two');
     console.log('NEW Render the sponsor management interface section for event id = ', event_id, active_id_number, active_user);
@@ -549,15 +550,20 @@ function RenderSponsorManagementInterface(event_id) {
 			  elms[i].onclick = HandleSponsorActivityChange;
 		  }
 		  document.querySelector("[id='create_new_sponsor_button']").onclick = RenderAddNewSponsorInformation;
+		  document.querySelector("[id='import_sponsors_link']").onclick = RenderImportPage;
+		  if (status_message) {
+			  ShowUploadStatus($("#sponsor_list_status"), status_message, false);
+		  }
 	    },	
 	  });    
 }
 
 // -------------------------------------------------------------------------------------
 // Function: 	RenderSponsorshipManagementInterface
-// Description: This function renders sponsor management interface section.
+// Description: This function renders sponsor management interface section. status_message
+//              (optional) is shown above the list, e.g. after an import.
 // -------------------------------------------------------------------------------------
-function RenderSponsorshipManagementInterface(event_id) {
+function RenderSponsorshipManagementInterface(event_id, status_message) {
 	active_id_number = $("#session_information").attr('info_one');
 	active_user = $("#session_information").attr('info_two');
     console.log('Render the sponsorship level management interface section for event id = ', event_id, active_id_number, active_user);
@@ -582,6 +588,10 @@ function RenderSponsorshipManagementInterface(event_id) {
 		  }
 		  
 		  document.querySelector("[id='create_new_sponsorship_level_button']").onclick = RenderAddNewSponsorshipLevelInformation;
+		  document.querySelector("[id='import_sponsorship_levels_link']").onclick = RenderImportPage;
+		  if (status_message) {
+			  ShowUploadStatus($("#sponsorship_level_list_status"), status_message, false);
+		  }
 	    },	
 	  });    
 }
@@ -1380,8 +1390,10 @@ function DownloadParticipantInformation(event) {
 // -------------------------------------------------------------------------------------
 // Function: 	RenderEditLocalAttraction 
 // Description: This function renders the page to edit / add / delete a local attraction.
+//              "this" has the event_id. status_message (optional) is shown at the top,
+//              after an import.
 // -------------------------------------------------------------------------------------
-function RenderEditLocalAttraction(event) {
+function RenderEditLocalAttraction(event, status_message) {
     var event_id = $(this).attr('event_id');
     console.log("Render the main local attractions window for event = " + event_id);
     $.ajax({
@@ -1400,6 +1412,10 @@ function RenderEditLocalAttraction(event) {
 			  e.preventDefault();
 			  OpenLocalAttractionForm(event_id, '');
 		  });
+		  $("#import_attractions_link").on('click', RenderImportPage);
+		  if (status_message) {
+			  ShowUploadStatus($("#attraction_import_status"), status_message, false);
+		  }
 		  // Delegated, so the Edit buttons keep working after a category's table is redrawn
 		  $("#local_attractions_content").on('click', '.local_attraction_edit_button', function(e) {
 			  e.preventDefault();

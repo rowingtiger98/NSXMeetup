@@ -1168,7 +1168,8 @@ function RenderSponsorManagementInterface() {
     $output_html .= '</div>';
 
 	$output_html .= '</div>';
-    $output_html .= '<div class="col-12 col-12-small"><a href="#" id="create_new_sponsor_button" class="button primary" event_id="'.$event_id.'">Add New Sponsor</a></div>';
+    $output_html .= '<div class="col-12 col-12-small"><a href="#" id="create_new_sponsor_button" class="button primary" event_id="'.(int)$event_id.'">Add New Sponsor</a>'
+                   .' <a href="#" id="import_sponsors_link" class="button" event_id="'.(int)$event_id.'">Import Sponsors</a></div>';
 
 
     closeDB($link);
@@ -1224,7 +1225,8 @@ function RenderSponsorshipManagementInterface() {
     // $output_html .= '</div>';
 	
 	$output_html .= '</div>';
-    $output_html .= '<div class="col-12 col-12-small"><a href="#" id="create_new_sponsorship_level_button" class="button primary" event_id="'.$event_id.'">Add New Sponsorship Level</a></div>';
+    $output_html .= '<div class="col-12 col-12-small"><a href="#" id="create_new_sponsorship_level_button" class="button primary" event_id="'.$event_id.'">Add New Sponsorship Level</a>'
+                   .' <a href="#" id="import_sponsorship_levels_link" class="button" event_id="'.$event_id.'">Import Sponsorship Levels</a></div>';
 
 
     closeDB($link);
@@ -1363,6 +1365,12 @@ function RenderBackButton() {
             break;
         case 'backtoeditsponsors':
             $output_html = '<a href="#" id="back_button_link" action="'.$action.'" event_id="'.(int)$_POST['event_id'].'" class="button primary">Back to Sponsor Information</a>';
+            break;
+        case 'backtoagendaevents':
+            $output_html = '<a href="#" id="back_button_link" action="'.$action.'" event_id="'.(int)$_POST['event_id'].'" class="button primary">Back to Agenda Events</a>';
+            break;
+        case 'backtoattractions':
+            $output_html = '<a href="#" id="back_button_link" action="'.$action.'" event_id="'.(int)$_POST['event_id'].'" class="button primary">Back to Hotels and Attractions</a>';
             break;
         default:
             $output_html = '<a href="#" id="back_button_link" action="default" class="button primary">Default Back Button</a>';

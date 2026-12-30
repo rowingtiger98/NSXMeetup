@@ -9,6 +9,7 @@ const SPONSOR_LOGO_SIZES = [  // LEVEL_Logosize => LEVEL_Logosize_Description; a
     'small'  => '1/6 Page Width',
 ];
 
+require_once __DIR__ . '/importFunctions.php';
 require_once __DIR__ . '/endpointGuard.php';  // EndpointDispatch() - only the methods below, each for the callers it names
 const SPONSOR_METHODS = [
     'RenderEditIndividualSponsorshipLevelInformation' => 'event_admin',
@@ -20,11 +21,17 @@ const SPONSOR_METHODS = [
     'RenderAddNewSponsorshipLevelSection'             => 'event_admin',
     'RenderAddNewSponsorSection'                      => 'event_admin',
     'EnterNewSponsorIntoDatabase'                     => 'event_admin',
+    'RenderImportSponsorsSection'                     => 'event_admin',
+    'ImportSponsors'                                  => 'event_admin',
+    'RenderImportSponsorshipLevelsSection'            => 'event_admin',
+    'ImportSponsorshipLevels'                         => 'event_admin',
     'UploadSponsorLogo'                               => 'event_admin',
     'EnterNewSponsorshipLevelIntoDatabase'            => 'event_admin',
 ];
 EndpointDispatch(__FILE__, SPONSOR_METHODS, [  // the others that save check the token themselves
     'UpdateSponsorDetails',
+    'ImportSponsors',
+    'ImportSponsorshipLevels',
 ]);
 
 /* ************************************************************************ */
@@ -722,6 +729,263 @@ function EnterNewSponsorIntoDatabase() {
     }
 
     EventAdminRespond('Pass', 'New sponsor saved.');
+}
+
+/* ************************************************************************ */
+/* Function:    ImportableSponsors                                          */
+/* Description: The sponsors of the other events the logged-in user manages */
+/*              (their Events You Manage list), one per sponsor name: the   */
+/*              entry from the most recent event.                           */
+/* Returns:     array of sponsor rows by SPONSOR_ID, in name order, each    */
+/*              with EVENT_Name (the event it's from) and 'already_added'   */
+/*              (true if this event has a sponsor with that name).          */
+/* ************************************************************************ */
+function ImportableSponsors(PDO $pdo, $event_id) {
+    $event_id = (int)$event_id;
+    $events = EventsToImportFrom($pdo, $event_id);
+    $recency = array_flip(array_keys($events));  // EVENT_ID => 0 for the most recent
+
+    $found = [];
+    $already_added = [];
+    foreach ($pdo->query('SELECT * FROM nsx_meetup_event_sponsors ORDER BY SPONSOR_ID DESC')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $key = ImportNameKey($row['SPONSOR_Name']);
+        $sponsored = array_map('intval', explode(',', (string)$row['SPONSOR_Event_IDs']));
+        if (in_array($event_id, $sponsored, true)) {
+            $already_added[$key] = true;
+        }
+        foreach ($sponsored as $id) {
+            if ($key !== '' && isset($recency[$id]) && (!isset($found[$key]) || $recency[$id] < $found[$key]['recency'])) {
+                $found[$key] = $row + ['recency' => $recency[$id], 'EVENT_Name' => $events[$id]['EVENT_Name']];
+            }
+        }
+    }
+
+    ksort($found, SORT_STRING);
+    $sponsors = [];
+    foreach ($found as $key => $row) {
+        $sponsors[(int)$row['SPONSOR_ID']] = $row + ['already_added' => isset($already_added[$key])];
+    }
+    return $sponsors;
+}
+
+/* ************************************************************************ */
+/* Function:    RenderImportSponsorsSection                                 */
+/* Description: The Import Sponsors page: past sponsors to tick, each with  */
+/*              the level they'll have at this event.                       */
+/* Returns:     JSON ['Pass', HTML] or ['Fail', [messages]]                 */
+/* ************************************************************************ */
+function RenderImportSponsorsSection() {
+    list($pdo, $event) = EventAdminLoadEvent();
+    $h = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES); };
+    $event_id = (int)$event['EVENT_ID'];
+    $levels = ActiveSponsorshipLevels($pdo, $event_id);
+    $sponsors = ImportableSponsors($pdo, $event_id);
+
+    $output_html = ImportPageStart('Import Sponsors', $event_id);
+
+    if (!$sponsors) {
+        EventAdminRespond('Pass', $output_html.'<p>There are no sponsors to import. None of the other events you manage have any sponsors yet.</p></div>');
+    }
+    if (!$levels) {
+        $output_html .= '<p class="event_settings_error">Sponsors can\'t be imported until at least one sponsorship level has been set up for this event. '
+                       .'Create or import a level (or set an existing level to active), then come back to import the sponsors.</p>';
+        $output_html .= '<a href="#" id="go_to_sponsorship_levels" class="button primary" event_id="'.$event_id.'">Go to Sponsorship Levels</a></div>';
+        EventAdminRespond('Pass', $output_html);
+    }
+
+    $output_html .= '<p>These are the sponsors of the other events you manage. A sponsor of more than one event is listed once, from the most recent. '
+                   .'Tick the ones to add to '.$h($event['EVENT_Name']).' and check their level. Their name, web link, description and logo are copied, '
+                   .'so changing them here won\'t change the other event. They are added as inactive: set them to active in the sponsor list when you\'re ready to show them.</p>';
+    $output_html .= '<div class="table-wrapper"><table id="import_table"><thead><tr><th>Sponsor</th><th>Logo</th><th>Last Event</th><th>Level for This Event</th></tr></thead><tbody>';
+    foreach ($sponsors as $id => $row) {
+        $logo = trim((string)$row['SPONSOR_Large_Logo']);
+        $output_html .= '<tr'.($row['already_added'] ? ' class="import_already_added"' : '').'>'.ImportNameCell($id, $row['SPONSOR_Name'], $row['already_added']);
+        $output_html .= '<td>'.($logo !== '' && $logo !== DEFAULT_SPONSOR_LOGO ? '<img src="'.$h(SponsorLogoURL($logo)).'" alt="" loading="lazy">' : '').'</td>';
+        $output_html .= '<td>'.$h($row['EVENT_Name']).'</td><td>';
+        if ($row['already_added']) {
+            $output_html .= 'Already added';
+        } else {
+            $options = '';
+            $matched = false;
+            foreach ($levels as $level) {
+                $selected = !$matched && ImportNameKey($level['LEVEL_Name']) === ImportNameKey($row['SPONSOR_Level']);
+                $matched = $matched || $selected;
+                $options .= '<option value="'.(int)$level['LEVEL_ID'].'"'.($selected ? ' selected' : '').'>'.$h($level['LEVEL_Name']).'</option>';
+            }
+            $was = trim((string)$row['SPONSOR_Level']);
+            $output_html .= '<select id="import_value_'.$id.'" aria-label="Level for '.$h($row['SPONSOR_Name']).'">'
+                           .($matched ? '' : '<option value="" selected>Choose a level'.($was !== '' ? ' (was '.$h($was).')' : '').'</option>').$options.'</select>';
+        }
+        $output_html .= '</td></tr>';
+    }
+    $output_html .= '</tbody></table></div>'.ImportPageButtons().'</div>';
+
+    EventAdminRespond('Pass', $output_html);
+}
+
+/* ************************************************************************ */
+/* Function:    ImportSponsors                                              */
+/* Description: Adds the chosen past sponsors (sponsors[SPONSOR_ID] =       */
+/*              LEVEL_ID) to the posted event as new, inactive sponsors,    */
+/*              each with its own copy of the logo. All are added or none.  */
+/* Returns:     JSON ['Pass', message] or ['Fail', [messages]]              */
+/* ************************************************************************ */
+function ImportSponsors() {
+    list($pdo, $event) = EventAdminLoadEvent();
+    $chosen = (isset($_POST['sponsors']) && is_array($_POST['sponsors'])) ? $_POST['sponsors'] : [];
+    $importable = ImportableSponsors($pdo, $event['EVENT_ID']);
+    $levels = array_column(ActiveSponsorshipLevels($pdo, $event['EVENT_ID']), null, 'LEVEL_ID');
+
+    $errors = $chosen ? [] : ['Please select at least one sponsor.'];
+    foreach ($chosen as $id => $level_id) {
+        if (!isset($importable[$id])) {
+            $errors[] = 'One of the selected sponsors is no longer available. Reload the page and try again.';
+        } elseif ($importable[$id]['already_added']) {
+            $errors[] = $importable[$id]['SPONSOR_Name'].' has already been added to this event.';
+        } elseif (!is_string($level_id) || !isset($levels[$level_id])) {
+            $errors[] = 'Please choose a level for '.$importable[$id]['SPONSOR_Name'].'.';
+        }
+    }
+    if ($errors) {
+        EventAdminRespond('Fail', $errors);
+    }
+
+    $without_logo = [];
+    RunImport($pdo, $event['EVENT_ID'], 'sponsors', function (array &$copied) use ($pdo, $event, $chosen, $importable, $levels, &$without_logo) {
+        $insert = $pdo->prepare('INSERT INTO nsx_meetup_event_sponsors
+            (SPONSOR_Type, SPONSOR_Active, SPONSOR_Event_IDs, SPONSOR_Name, SPONSOR_Weblink, SPONSOR_Level, SPONSOR_Division, SPONSOR_Description, SPONSOR_Large_Logo, SPONSOR_Thumbnail_Logo)
+            VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $set_logos = $pdo->prepare('UPDATE nsx_meetup_event_sponsors SET SPONSOR_Large_Logo = ?, SPONSOR_Thumbnail_Logo = ? WHERE SPONSOR_ID = ?');
+        foreach ($chosen as $id => $level_id) {
+            $row = $importable[$id];
+            $insert->execute([$row['SPONSOR_Type'], (string)$event['EVENT_ID'], $row['SPONSOR_Name'], $row['SPONSOR_Weblink'], $levels[$level_id]['LEVEL_Name'],
+                              $levels[$level_id]['LEVEL_Logosize'], $row['SPONSOR_Description'], DEFAULT_SPONSOR_LOGO, DEFAULT_SPONSOR_LOGO]);
+            $new_id = (int)$pdo->lastInsertId();
+
+            $logos = [];  // old logo => the new sponsor's
+            foreach ([(string)$row['SPONSOR_Large_Logo'], (string)$row['SPONSOR_Thumbnail_Logo']] as $logo) {
+                if (isset($logos[$logo])) {
+                    continue;
+                }
+                if (strpos($logo, 'events/') !== 0) {  // older logos, in the shared folder, are never deleted and stay shared
+                    $logos[$logo] = (trim($logo) !== '') ? $logo : DEFAULT_SPONSOR_LOGO;
+                    continue;
+                }
+                $logos[$logo] = CopyImportedImage($copied, $logo, $event, EventSponsorLogoDirectory($event['EVENT_Directory']), 'sponsor_'.$new_id);
+                if ($logos[$logo] === '') {
+                    $logos[$logo] = DEFAULT_SPONSOR_LOGO;
+                    $without_logo[$new_id] = $row['SPONSOR_Name'];
+                }
+            }
+            $set_logos->execute([$logos[(string)$row['SPONSOR_Large_Logo']], $logos[(string)$row['SPONSOR_Thumbnail_Logo']], $new_id]);
+        }
+    });
+
+    $count = count($chosen);
+    EventAdminRespond('Pass', ($count === 1 ? '1 sponsor was imported. It is' : $count.' sponsors were imported. They are').' inactive until you choose Yes under Active Sponsor.'
+                             .($without_logo ? ' The logo could not be copied for: '.implode(', ', $without_logo).'.' : ''));
+}
+
+/* ************************************************************************ */
+/* Function:    ImportableSponsorshipLevels                                 */
+/* Description: The sponsorship levels of the other events the logged-in    */
+/*              user manages, one per level name: the one from the most     */
+/*              recent event.                                               */
+/* Returns:     array of level rows by LEVEL_ID, most recent event first,   */
+/*              then highest amount - each with EVENT_Name (the event it's  */
+/*              from) and 'already_added' (true if this event has a level   */
+/*              with that name, active or not).                             */
+/* ************************************************************************ */
+function ImportableSponsorshipLevels(PDO $pdo, $event_id) {
+    $event_id = (int)$event_id;
+    $events = EventsToImportFrom($pdo, $event_id);
+    $by_event = [];
+    foreach ($pdo->query('SELECT * FROM nsx_meetup_sponsorship_levels WHERE EVENT_ID IN ('.implode(',', array_merge([$event_id], array_keys($events))).')
+                          ORDER BY LEVEL_Amount DESC, LEVEL_Name, LEVEL_ID DESC')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $by_event[(int)$row['EVENT_ID']][] = $row;
+    }
+    $already_added = [];
+    foreach ($by_event[$event_id] ?? [] as $row) {
+        $already_added[ImportNameKey($row['LEVEL_Name'])] = true;
+    }
+
+    $levels = [];
+    $found = [];
+    foreach ($events as $id => $from) {
+        foreach ($by_event[$id] ?? [] as $row) {
+            $key = ImportNameKey($row['LEVEL_Name']);
+            if ($key === '' || isset($found[$key])) {
+                continue;
+            }
+            $found[$key] = true;
+            if (!isset(SPONSOR_LOGO_SIZES[(string)$row['LEVEL_Logosize']])) {
+                $row['LEVEL_Logosize'] = 'small';  // an older level without a usable size
+            }
+            $levels[(int)$row['LEVEL_ID']] = $row + ['EVENT_Name' => $from['EVENT_Name'], 'already_added' => isset($already_added[$key])];
+        }
+    }
+    return $levels;
+}
+
+/* ************************************************************************ */
+/* Function:    RenderImportSponsorshipLevelsSection                        */
+/* Description: The Import Sponsorship Levels page: past levels to tick.    */
+/* Returns:     JSON ['Pass', HTML] or ['Fail', [messages]]                 */
+/* ************************************************************************ */
+function RenderImportSponsorshipLevelsSection() {
+    list($pdo, $event) = EventAdminLoadEvent();
+    $h = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES); };
+    $levels = ImportableSponsorshipLevels($pdo, $event['EVENT_ID']);
+
+    $output_html = ImportPageStart('Import Sponsorship Levels', $event['EVENT_ID']);
+    if (!$levels) {
+        EventAdminRespond('Pass', $output_html.'<p>There are no levels to import. None of the other events you manage have any sponsorship levels yet.</p></div>');
+    }
+    $output_html .= '<p>These are the sponsorship levels of the other events you manage. A level used by more than one event is listed once, from the most recent. '
+                   .'Tick the ones to add to '.$h($event['EVENT_Name']).'. They are copied, so changing them here won\'t change the other event, '
+                   .'and added as active, ready to give to sponsors.</p>';
+    $output_html .= '<div class="table-wrapper"><table id="import_table"><thead><tr><th>Level</th><th>Amount</th><th>Logo Size</th><th>Last Event</th><th></th></tr></thead><tbody>';
+    foreach ($levels as $id => $row) {
+        $output_html .= '<tr'.($row['already_added'] ? ' class="import_already_added"' : '').'>'.ImportNameCell($id, $row['LEVEL_Name'], $row['already_added']);
+        $output_html .= '<td>$'.number_format((float)$row['LEVEL_Amount']).'</td><td>'.SPONSOR_LOGO_SIZES[$row['LEVEL_Logosize']].'</td>';
+        $output_html .= '<td>'.$h($row['EVENT_Name']).'</td><td>'.($row['already_added'] ? 'Already added' : '').'</td></tr>';
+    }
+    $output_html .= '</tbody></table></div>'.ImportPageButtons().'</div>';
+
+    EventAdminRespond('Pass', $output_html);
+}
+
+/* ************************************************************************ */
+/* Function:    ImportSponsorshipLevels                                     */
+/* Description: Adds the chosen past levels (levels[LEVEL_ID]) to the       */
+/*              posted event as new, active levels. All are added or none.  */
+/* Returns:     JSON ['Pass', message] or ['Fail', [messages]]              */
+/* ************************************************************************ */
+function ImportSponsorshipLevels() {
+    list($pdo, $event) = EventAdminLoadEvent();
+    $chosen = (isset($_POST['levels']) && is_array($_POST['levels'])) ? array_keys($_POST['levels']) : [];
+    $importable = ImportableSponsorshipLevels($pdo, $event['EVENT_ID']);
+
+    $errors = $chosen ? [] : ['Please select at least one level.'];
+    foreach ($chosen as $id) {
+        if (!isset($importable[$id])) {
+            $errors[] = 'One of the selected levels is no longer available. Reload the page and try again.';
+        } elseif ($importable[$id]['already_added']) {
+            $errors[] = 'This event already has a level named "'.$importable[$id]['LEVEL_Name'].'".';
+        }
+    }
+    if ($errors) {
+        EventAdminRespond('Fail', $errors);
+    }
+
+    RunImport($pdo, $event['EVENT_ID'], 'levels', function () use ($pdo, $event, $chosen, $importable) {
+        $insert = $pdo->prepare('INSERT INTO nsx_meetup_sponsorship_levels (EVENT_ID, LEVEL_Active, LEVEL_Type, LEVEL_Name, LEVEL_Amount, LEVEL_Logosize, LEVEL_Logosize_Description) VALUES (?, 1, ?, ?, ?, ?, ?)');
+        foreach ($chosen as $id) {
+            $row = $importable[$id];
+            $insert->execute([(int)$event['EVENT_ID'], $row['LEVEL_Type'], trim($row['LEVEL_Name']), $row['LEVEL_Amount'], $row['LEVEL_Logosize'], SPONSOR_LOGO_SIZES[$row['LEVEL_Logosize']]]);
+        }
+    });
+    EventAdminRespond('Pass', count($chosen) === 1 ? '1 level was imported.' : count($chosen).' levels were imported.');
 }
 
 /* ************************************************************************ */

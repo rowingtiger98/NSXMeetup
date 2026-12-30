@@ -15,8 +15,10 @@
       'EnterNewAttractionDetails'    => 'admin',
       'SaveLocalAttraction'          => 'event_admin',
       'DeleteLocalAttraction'        => 'event_admin',
+      'RenderImportAttractionsSection' => 'event_admin',
+      'ImportAttractions'            => 'event_admin',
   ];
-  EndpointDispatch(__FILE__, LOCAL_ATTRACTION_METHODS, ['EnterNewAttractionCategory', 'EnterNewAttractionDetails', 'SaveLocalAttraction', 'DeleteLocalAttraction']);
+  EndpointDispatch(__FILE__, LOCAL_ATTRACTION_METHODS, ['EnterNewAttractionCategory', 'EnterNewAttractionDetails', 'SaveLocalAttraction', 'DeleteLocalAttraction', 'ImportAttractions']);
   if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__ && $_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
     // PHP throws away the whole request (method included) when it's over post_max_size
     echo json_encode(['fail', 'The picture is too large for the server to accept (limit '.ini_get('post_max_size').'). Please choose a smaller one.']);
@@ -37,6 +39,7 @@ function RenderOpeningPageInformation() {
 
   if ($editable == 'true') {
     $category_links  = '<a href="#" id="local_attraction_add_button" class="button primary small fit" event_id="'.$event_id.'"><i class="icon fa-plus-square" style="padding-right:0.25em;"></i>Add New Attraction</a>';
+    $category_links .= '<a href="#" id="import_attractions_link" class="button small fit" event_id="'.$event_id.'">Import Attractions</a>';
     $category_links .= '<ul id="local_attractions_category_menu">';
   } else {
     $category_links = '<ul id="local_attractions_category_menu">';
@@ -68,6 +71,7 @@ function RenderOpeningPageInformation() {
       email, website, distance, parking and a description. Attractions are grouped into categories, which are shared by all events. Pick a category
       on the left to see this event\'s attractions in it, or click Add New Attraction to add one, choosing New Category if none of the existing ones fit.
       Attractions in a category with "hotel" in its name are shown in a Hotels section of their own on the event\'s page.</p>';
+    $output_html .= '<p id="attraction_import_status"></p>';
   } else {
     if (count($hotel_categories) > 0) {
       $output_html .= HotelSection($conn, $event_id, $hotel_categories);
@@ -820,6 +824,135 @@ function DeleteAttractionImage($path, $attraction_id) {
   if (preg_match('#^events/[A-Za-z0-9_-]+/images/attractions/attraction_'.(int)$attraction_id.'_\d{8}_\d{6}\.(jpg|png)$#', $path) && is_file(__DIR__.'/'.$path)) {
     unlink(__DIR__.'/'.$path);
   }
+}
+
+/* ************************************************************************ */
+/* Function:    ImportableAttractions                                       */
+/* Description: The hotels and attractions of the other events the          */
+/*              logged-in user manages. One with the same name and city is  */
+/*              listed once, from the most recent event.                    */
+/* Returns:     array of rows by Attraction_ID, by category (in the menu's  */
+/*              order) then name - each with 'from_event' (the event's      */
+/*              name), 'category_title' and 'already_added' (this event has */
+/*              one with that name and city).                               */
+/* ************************************************************************ */
+function ImportableAttractions(PDO $pdo, $event_id) {
+  $event_id = (int)$event_id;
+  $events = EventsToImportFrom($pdo, $event_id);
+  $categories = [];  // Category_Name => title
+  foreach ($pdo->query('SELECT Category_Name, Category_Title FROM nsx_meetup_attraction_categories ORDER BY Category_ID')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+    $categories[$row['Category_Name']] = $row['Category_Title'];
+  }
+  $by_event = [];
+  foreach ($pdo->query('SELECT * FROM nsx_meetup_attractions WHERE Event_ID IN ('.implode(',', array_merge([$event_id], array_keys($events))).') ORDER BY Attraction_ID DESC')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+    if (ImportNameKey($row['Attraction_Name']) !== '' && isset($categories[$row['Attraction_Category']])) {
+      $by_event[(int)$row['Event_ID']][ImportNameKey($row['Attraction_Name'])."\n".ImportNameKey($row['Attraction_City'])] = $row;
+    }
+  }
+
+  $found = [];
+  foreach ($events as $id => $from) {
+    foreach ($by_event[$id] ?? [] as $key => $row) {
+      if (!isset($found[$key])) {
+        $found[$key] = $row + ['from_event' => $from['EVENT_Name'], 'category_title' => $categories[$row['Attraction_Category']], 'already_added' => isset($by_event[$event_id][$key])];
+      }
+    }
+  }
+  $order = array_flip(array_keys($categories));
+  uasort($found, function ($a, $b) use ($order) {
+    return [$order[$a['Attraction_Category']], ImportNameKey($a['Attraction_Name'])] <=> [$order[$b['Attraction_Category']], ImportNameKey($b['Attraction_Name'])];
+  });
+  return array_column($found, null, 'Attraction_ID');
+}
+
+/* ************************************************************************ */
+/* Function:    RenderImportAttractionsSection                              */
+/* Description: The Import Hotels and Attractions page: past ones to tick.  */
+/* Returns:     JSON ['Pass', HTML] or ['Fail', [messages]]                 */
+/* ************************************************************************ */
+function RenderImportAttractionsSection() {
+  require_once __DIR__ . '/importFunctions.php';
+  list($pdo, $event) = EventAdminLoadEvent();
+  $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
+  $importable = ImportableAttractions($pdo, $event['EVENT_ID']);
+
+  $output_html = ImportPageStart('Import Hotels and Attractions', $event['EVENT_ID']);
+  if (!$importable) {
+    EventAdminRespond('Pass', $output_html.'<p>There are no hotels or attractions to import. None of the other events you manage have any yet.</p></div>');
+  }
+  $output_html .= '<p>These are the hotels and attractions of the other events you manage. One used at more than one event is listed once, from the most recent. '
+                 .'Tick the ones to add to '.$h($event['EVENT_Name']).'. They are copied, so changing them here won\'t change the other event. '
+                 .'They show on the event\'s page right away, so check their distance and description afterward. '
+                 .'A hotel\'s reservation link isn\'t copied, because it was for the other event\'s room block: add the new one with Edit.</p>';
+  $output_html .= '<div class="table-wrapper"><table id="import_table"><thead><tr><th>Name</th><th>Category</th><th>City</th><th>Last Event</th><th></th></tr></thead><tbody>';
+  foreach ($importable as $id => $row) {
+    $city = implode(', ', array_filter([trim((string)$row['Attraction_City']), trim((string)$row['Attraction_State'])], 'strlen'));
+    $output_html .= '<tr'.($row['already_added'] ? ' class="import_already_added"' : '').'>'.ImportNameCell($id, $row['Attraction_Name'], $row['already_added']);
+    $output_html .= '<td>'.$h($row['category_title']).'</td><td>'.$h($city).'</td><td>'.$h($row['from_event']).'</td><td>'.($row['already_added'] ? 'Already added' : '').'</td></tr>';
+  }
+  $output_html .= '</tbody></table></div>'.ImportPageButtons().'</div>';
+
+  EventAdminRespond('Pass', $output_html);
+}
+
+/* ************************************************************************ */
+/* Function:    ImportAttractions                                           */
+/* Description: Adds the chosen past hotels and attractions (attractions[   */
+/*              Attraction_ID]) to the posted event, each with its own copy */
+/*              of the picture and no reservation link. All are added or    */
+/*              none.                                                       */
+/* Returns:     JSON ['Pass', message] or ['Fail', [messages]]              */
+/* ************************************************************************ */
+function ImportAttractions() {
+  require_once __DIR__ . '/importFunctions.php';
+  list($pdo, $event) = EventAdminLoadEvent();
+  $chosen = (isset($_POST['attractions']) && is_array($_POST['attractions'])) ? array_keys($_POST['attractions']) : [];
+  $importable = ImportableAttractions($pdo, $event['EVENT_ID']);
+
+  $errors = $chosen ? [] : ['Please select at least one hotel or attraction.'];
+  foreach ($chosen as $id) {
+    if (!isset($importable[$id])) {
+      $errors[] = 'One of the selected attractions is no longer available. Reload the page and try again.';
+    } elseif ($importable[$id]['already_added']) {
+      $errors[] = $importable[$id]['Attraction_Name'].' has already been added to this event.';
+    }
+  }
+  if ($errors) {
+    EventAdminRespond('Fail', $errors);
+  }
+
+  $without_picture = [];
+  $hotels = 0;
+  RunImport($pdo, $event['EVENT_ID'], 'attractions', function (array &$copied) use ($pdo, $event, $chosen, $importable, &$without_picture, &$hotels) {
+    $set_image = $pdo->prepare('UPDATE nsx_meetup_attractions SET Attraction_Image = ? WHERE Attraction_ID = ?');
+    foreach ($chosen as $id) {
+      $row = $importable[$id];
+      $hotels += IsHotelCategory(['Category_Name' => $row['Attraction_Category'], 'Category_Title' => $row['category_title']]) ? 1 : 0;
+
+      // Every column is copied except these
+      $new = ['Event_ID' => (int)$event['EVENT_ID'], 'Attraction_Hotel_Reservation_Link' => '', 'Attraction_Image' => '']
+           + array_diff_key($row, array_flip(['Attraction_ID', 'from_event', 'category_title', 'already_added']));
+      $pdo->prepare('INSERT INTO nsx_meetup_attractions (`'.implode('`, `', array_keys($new)).'`) VALUES ('.implode(', ', array_fill(0, count($new), '?')).')')->execute(array_values($new));
+      $new_id = (int)$pdo->lastInsertId();
+
+      $image = trim((string)($row['Attraction_Image'] ?? ''));
+      if ($image !== '') {
+        // Older pictures are a file name in a folder for the event (see AttractionImageURL), so they're copied too
+        $source = preg_match('#^events/[A-Za-z0-9_-]+/images/attractions/[A-Za-z0-9_.-]+$#', $image) ? $image : 'assets/images/attractions/'.(int)$row['Event_ID'].'/'.basename($image);
+        $image = CopyImportedImage($copied, $source, $event, EventAttractionImageDirectory($event['EVENT_Directory']), 'attraction_'.$new_id);
+        if ($image === '') {
+          $without_picture[] = $row['Attraction_Name'];
+        } else {
+          $set_image->execute([$image, $new_id]);
+        }
+      }
+    }
+  });
+
+  $count = count($chosen);
+  EventAdminRespond('Pass', ($count === 1 ? '1 was imported.' : $count.' were imported.')
+                           .($hotels > 0 ? ' Use Edit to add the new reservation link for '.($hotels === 1 ? 'the hotel.' : 'each hotel.') : '')
+                           .($without_picture ? ' The picture could not be copied for: '.implode(', ', $without_picture).'.' : ''));
 }
 
 // DATABASE FUNCTIONS moved to databaseFunctions.php (required at the top of this file).
