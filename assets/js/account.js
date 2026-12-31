@@ -776,6 +776,7 @@ function EmailPaymemtProcessedByAdmin() {
         data: {method: 'SetRegistrantPaid', event_id: $("#edit_find_user_registration").attr('event_id'), participant_id: participant_id, paid: paid ? '1' : '0', csrf_token: $("#edit_find_user_registration").attr('csrf_token')},
         success: function(results) {
             if (results[0] == 'Pass') {
+                UpdateRegistrantItems(participant_id, paid);
                 ShowRegistrantListMessage(results[1], false);
             } else {
                 checkbox.checked = !paid;
@@ -812,6 +813,12 @@ function UpdateRegistrantStatus(participant_id, paid) {
     badge.find('.icon').attr('class', 'icon solid ' + icon);
     badge.find('.registrant_status_label').text(label);
     badge.closest('td').attr('data-sort-value', label);
+}
+
+// The registrant's add-on items are marked paid / not paid along with them (SetRegistrantPaid)
+function UpdateRegistrantItems(participant_id, paid) {
+    var items = $('tr[registrant_id="' + participant_id + '"] .registrant_items');
+    items.text('+ ' + items.attr('items_total') + ' items ' + (paid ? 'paid' : 'due'));
 }
 
 // -------------------------------------------------------------------------------------

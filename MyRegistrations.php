@@ -249,6 +249,13 @@ function RenderMyRegistrations() {
                 }
                 $output_html .= '</div></div>';
             }
+            // Add-on items, ordered with a registration (itemOrders.php)
+            $item_orders = ItemOrders($pdo, (int)$event['EVENT_ID'], array_column($rows, 'Participant_ID'));
+            if ($item_orders) {
+                $items_due = ItemOrdersCents($item_orders);
+                $output_html .= '<p class="registration_text" style="margin-bottom:0.5em;">Add-on items: '.$h(implode(', ', array_column($item_orders, 'description'))).' &middot; '
+                               .($items_due > 0 ? MyRegistrationMoney($items_due).' - not paid yet' : MyRegistrationMoney(ItemOrdersCents($item_orders, true)).' - paid').'</p>';
+            }
             if (!$editable && MyRegistrationUpcoming($event)) {
                 $output_html .= '<p class="registration_text">Changes can no longer be made online - please contact the event organizers.</p>';
             }

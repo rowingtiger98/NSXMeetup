@@ -364,3 +364,74 @@
     .item_option_footer label {
         margin: 0;
     }
+
+/* Add-On Orders (ORDERManagement.php, assets/js/orders.js) */
+.addon_totals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+    .addon_totals > div {
+        flex: 1 1 9rem;
+        padding: 0.75rem 1rem;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        border-radius: 4px;
+    }
+
+    .addon_totals span {
+        display: block;
+        font-size: 0.85em;
+        opacity: 0.8;
+    }
+
+    .addon_totals strong {
+        font-size: 1.5em;
+    }
+
+.addon_versions {
+    margin: 0.25rem 0 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.9em;
+}
+
+    .addon_versions li {
+        padding: 0;
+    }
+
+.registrant_table th.addon_money,
+.registrant_table td.addon_money {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.addon_controls {
+    margin-bottom: 1rem;
+}
+
+.addon_line {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+    .addon_line + .addon_line {
+        margin-top: 0.75rem;
+    }
+
+    .addon_picked {
+        flex: 0 0 auto;
+    }
+
+    .addon_picked label {
+        margin: 0;
+    }
+
+#addon_download_button {
+    height: 2.5rem; /* as tall as the search box beside it */
+    padding: 0 1rem;
+    line-height: calc(2.5rem - 2px);
+}

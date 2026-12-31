@@ -284,8 +284,10 @@ function SaveRegistrant() {
 /* Function:    SetRegistrantPaid                                           */
 /* Description: The Received checkbox on the registrant list: marks one of  */
 /*              the posted event's registrants paid (posted paid = '1') or  */
-/*              not. Saved first; when they become paid, they're then       */
-/*              emailed that their payment was received                     */
+/*              not - and any add-on items they ordered with it, since one  */
+/*              payment usually covers both (Add-On Orders can still change */
+/*              the items alone). Saved first; when they become paid,       */
+/*              they're then emailed that their payment was received        */
 /*              (SendPaymentReceivedEmail).                                 */
 /* Returns:     JSON ['Pass', message] or ['Fail', [messages]]              */
 /* ************************************************************************ */
@@ -302,9 +304,19 @@ function SetRegistrantPaid() {
         EventAdminRespond('Fail', ['That registration could not be found. Reload the page and try again.']);
     }
 
+    $item_orders = ItemOrders($pdo, $event['EVENT_ID'], [$participant_id]);
+    $items_changed = ItemOrdersCents($item_orders, !$paid);  // cents of items this marks paid / not paid
     try {
+        $pdo->beginTransaction();
         $pdo->prepare('UPDATE nsx_meetup_participants SET Participant_Balance_Paid = ? WHERE Participant_ID = ?')->execute([$paid, $participant_id]);
+        if ($item_orders) {
+            $pdo->prepare('UPDATE nsx_meetup_addon_item_orders SET ORDER_Paid = ? WHERE EVENT_ID = ? AND Participant_ID = ?')->execute([$paid, (int)$event['EVENT_ID'], $participant_id]);
+        }
+        $pdo->commit();
     } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         error_log('SetRegistrantPaid failed for participant '.$participant_id.': '.$e->getMessage());
         EventAdminRespond('Fail', ['The change could not be saved. Please try again.']);
     }
@@ -313,14 +325,21 @@ function SetRegistrantPaid() {
         AppendRegistrantHistory($pdo, $participant_id, $paid ? 'Payment marked received' : 'Payment marked not received');
     }
 
+    $items_note = '';
+    if ($items_changed > 0) {
+        $items_total = '$'.number_format($items_changed / 100, 2);
+        AppendRegistrantHistory($pdo, $participant_id, 'Add-on items ('.$items_total.') marked '.($paid ? 'paid' : 'not paid').' with the registration');
+        $items_note = ' Their add-on items ('.$items_total.') are now marked '.($paid ? 'paid' : 'not paid').' too.';
+    }
+
     if (!$paid) {
-        EventAdminRespond('Pass', $participant['Participant_Name'].' is marked as not paid.');
+        EventAdminRespond('Pass', $participant['Participant_Name'].' is marked as not paid.'.$items_note);
     }
     if (!empty($participant['Participant_Balance_Paid'])) {
-        EventAdminRespond('Pass', $participant['Participant_Name'].' is marked paid.'); // already was - no second email
+        EventAdminRespond('Pass', $participant['Participant_Name'].' is marked paid.'.$items_note); // already was - no second email
     }
-    $message = $participant['Participant_Name'].' is marked paid. ';
-    $message .= SendPaymentReceivedEmail($pdo, $event, $participant)
+    $message = $participant['Participant_Name'].' is marked paid.'.$items_note.' ';
+    $message .= SendPaymentReceivedEmail($pdo, $event, $participant, $item_orders)
         ? 'A payment received email was sent to '.$participant['Participant_Email'].'.'
         : 'The payment received email could not be sent to '.($participant['Participant_Email'] ?: 'them').'.';
     EventAdminRespond('Pass', $message);
@@ -334,7 +353,7 @@ function SetRegistrantPaid() {
 /*              registration type and a link to the event's home page.      */
 /* Returns:     bool - whether the email was sent                           */
 /* ************************************************************************ */
-function SendPaymentReceivedEmail(PDO $pdo, array $event, array $participant) {
+function SendPaymentReceivedEmail(PDO $pdo, array $event, array $participant, array $item_orders = []) {
     $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
     $event_name = (string)$event['EVENT_Name'];
     $dates = RegistrantEventDates($event['EVENT_Start_Date'] ?? null, $event['EVENT_End_Date'] ?? null);
@@ -352,6 +371,9 @@ function SendPaymentReceivedEmail(PDO $pdo, array $event, array $participant) {
             .', and you are now fully registered.</p>';
     if ($regtype !== '') {
         $body .= '<p>Registration: <b>'.$h($regtype).'</b></p>';
+    }
+    if ($item_orders) {
+        $body .= '<p>Add-on items:<br>'.implode('<br>', array_map(function ($order) use ($h) { return '<b>'.$h($order['description']).'</b>'; }, $item_orders)).'</p>';
     }
     $body .= '<p>We look forward to seeing you there!</p>';
     $directory = (string)$event['EVENT_Directory'];

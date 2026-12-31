@@ -23,6 +23,7 @@
      What each action opens is in ADMIN_TOOLS in assets/js/adminmenu.js. */
   const ADMIN_MENU = [
       'Registrations'      => [['find_edit_registration', 'Registrants', 'fa-user'],
+                               ['addon_item_orders', 'Add-On Orders', 'fa-receipt'],
                                ['registration_statistics_information', 'Statistics & CSV', 'fa-chart-bar'],
                                ['email_list_generation', 'Email List', 'fa-envelope'],
                                ['download_labels_csv', 'Lanyard Labels', 'fa-id-badge']],
@@ -43,6 +44,7 @@
   ];
   const ADMIN_MENU_DOWNLOADS = ['download_labels_csv'];  // these download a file instead of opening a page
 
+  require_once __DIR__ . '/itemOrders.php';     // ItemOrders() - add-on items on the registrant list
   require_once __DIR__ . '/endpointGuard.php';  // EndpointDispatch() - only the methods below, each for the callers it names
   const ACCOUNT_MANAGEMENT_METHODS = [
       'ValidateResetCodeTimeframe'           => 'public',
@@ -1009,6 +1011,11 @@ function NewRenderFindEditRegistration() {
             $user_query = sprintf("SELECT * FROM `nsx_meetup_participants` WHERE `Participant_ID` IN (%s) ORDER BY %s", implode(',', $participant_ids),
                                   $grouped ? "COALESCE(NULLIF(`Participant_Registered_With`, 0), `Participant_ID`), `Participant_ID`" : "`Participant_ID`");
             $user_result = $link->query($user_query);
+            // What each registration owes for add-on items, or has paid (kept apart from the registration fee)
+            $item_orders = [];
+            foreach (ItemOrders(Create_SQL_PHP_DataObject(DB_NAME), $event_id, $participant_ids) as $order) {
+                $item_orders[$order['participant_id']][] = $order;
+            }
             $output_html .= '<div class="table-wrapper">';
             $output_html .= '<table id="participant_checkin_table" class="alt rider_checkin_table registrant_table"><thead><tr>';
             $output_html .= '<th data-sort="float" class="registrant_center" title="Registration number - click to sort by registration order">#</th><th data-sort="string">Registrant (click to sort)</th><th data-sort="string">Registration Type</th><th data-sort="string">Paying With</th><th data-sort="string">Payment Status</th><th class="registrant_center">Received</th><th class="registrant_center">Delete</th>';
@@ -1035,7 +1042,13 @@ function NewRenderFindEditRegistration() {
                 $regtype = $regtype_names[$part_row['Participant_Registration_Type'] ?? ''] ?? '';
                 $output_html .= '<td>'.($regtype !== '' ? $h($regtype) : '<span class="registrant_none">-</span>').'</td>';
                 $output_html .= '<td>'.(isset(PAYMENT_METHODS[$method]) ? $h(PAYMENT_METHODS[$method]['name']) : '<span class="registrant_none">-</span>').'</td>';
-                $output_html .= '<td class="registrant_status_cell" data-sort-value="'.$h($status).'">'.RenderRegistrantStatus($part_row, $collect_payments === 'yes').'</td>';
+                $output_html .= '<td class="registrant_status_cell" data-sort-value="'.$h($status).'">'.RenderRegistrantStatus($part_row, $collect_payments === 'yes');
+                if (isset($item_orders[$id])) {
+                    $items_due = ItemOrdersCents($item_orders[$id]);
+                    // The total is for UpdateRegistrantItems (account.js): ticking Received marks them all paid
+                    $output_html .= '<span class="registrant_amount registrant_items" items_total="'.ItemMoney(ItemOrdersCents($item_orders[$id]) + ItemOrdersCents($item_orders[$id], true)).'">+ '.($items_due > 0 ? ItemMoney($items_due).' items due' : ItemMoney(ItemOrdersCents($item_orders[$id], true)).' items paid').'</span>';
+                }
+                $output_html .= '</td>';
                 $output_html .= '<td class="registrant_center"><input type="checkbox" event_name="'.$h($row['EVENT_Name']).'" email_address="'.$h($part_row['Participant_Email']).'" part_name="'.$h($part_row['Participant_Name']).'" part_idnum="'.$id.'" id="participant_paid_checkbox_'.$id.'" '.($part_row['Participant_Balance_Paid']?" checked":"").' >';
                 $output_html .= '<label for="participant_paid_checkbox_'.$id.'" title="Payment received"></label></td>';
                 $output_html .= '<td class="registrant_center"><a href="#" class="registrant_delete_button" participant_id="'.$id.'" participant_name="'.$h($part_row['Participant_Name']).'" title="Delete this registration"><span class="icon solid fa-trash-alt"></span><span class="registrant_delete_confirm">Click again to delete</span></a></td>';

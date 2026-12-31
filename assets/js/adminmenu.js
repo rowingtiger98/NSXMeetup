@@ -7,6 +7,7 @@
 // What each menu button's action opens. Called with the event's id, and the button as "this".
 var ADMIN_TOOLS = {
     find_edit_registration:              function(event_id) { RenderFindEditRegistration(event_id); },
+    addon_item_orders:                   function(event_id) { RenderAddonOrders(event_id); },
     registration_statistics_information: function(event_id) { RenderRegistrationStatistics(event_id); },
     email_list_generation:               function(event_id) { RenderEmailListGeneration(event_id); },
     download_labels_csv:                 function() { Download_Labels_CSV.call(this); },
@@ -26,7 +27,7 @@ var ADMIN_EVENT_KEY = 'nsxmeetup_managed_event';     // remembers the last event
 
 // Fields that save themselves as they change (or only filter a list, or hold nothing worth keeping),
 // so leaving them isn't losing anything
-var ADMIN_SELF_SAVING_FIELDS = '#participant_name_search, #my_account_password_current, .regtype_enabled_checkbox, .experience_display_checkbox, .question_active_checkbox, .item_active_checkbox, '
+var ADMIN_SELF_SAVING_FIELDS = '#participant_name_search, #my_account_password_current, .regtype_enabled_checkbox, .experience_display_checkbox, .question_active_checkbox, .item_active_checkbox, .addon_paid_checkbox, .addon_picked_checkbox, #addon_order_search, #addon_order_filter, '
     + '[id^="participant_paid_checkbox_"], .event_banner_show_checkbox, .event_banner_frontpage_checkbox, input[type="file"][id$="_upload"], '
     + '#edit_sponsor_logo, #sponsor_management_interface input, #sponsorship_level_management_interface input';
 // Requests that save a whole form
