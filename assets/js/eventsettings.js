@@ -34,6 +34,9 @@ function RenderEditEventSettings(event_id, tool) {
                     $(".payment_qr_upload").on('change', UploadPaymentQRCode);
                     $(".payment_qr_remove_button").on('click', RemovePaymentQRCode);
                     $(".payment_test_link").on('click', OpenPaymentTestLink);
+                    $(".stripe_connect_button").on('click', ConnectStripe);
+                    $(".stripe_disconnect_button").on('click', DisconnectStripe);
+                    ShowStripeReturn();
                     $("#processing_fee_toggle").on('change', function() {
                         $("#event_setting_EVENT_Processing_Percentage").prop('disabled', !this.checked);
                     });
@@ -524,3 +527,78 @@ function ReloadBannerList() {
 	  });
 }
 
+
+// -------------------------------------------------------------------------------------
+// Function: 	ConnectStripe
+// Description: The Stripe drawer's Connect with Stripe, Continue on Stripe and Use ...
+//              buttons (STRIPEManagement.php). Goes to Stripe's sign-up page when the
+//              server gives its address, or else shows the form again.
+// -------------------------------------------------------------------------------------
+function ConnectStripe() {
+    var button = $(this);
+    // Connecting turns the Stripe switch on by itself, so that isn't an unsaved change
+    var stripe_switch = document.getElementById('event_setting_EVENT_Enable_Stripe_Processing');
+    admin_changed_fields = admin_changed_fields.filter(function(field) { return field !== stripe_switch; });
+    if (!ConfirmLeaveAdminPage()) {
+        return;
+    }
+    SendStripeRequest(button, {method: button.attr('stripe_method'), stripe_account: button.attr('stripe_account') || ''}, 'Connecting...');
+}
+
+// The first click asks for confirmation on the button itself, as Remove QR Code does
+function DisconnectStripe() {
+    var button = $(this);
+    if (!button.hasClass('regtype_confirm_delete')) {
+        button.addClass('regtype_confirm_delete').text('Click again to disconnect');
+        setTimeout(function() {
+            if (!button.prop('disabled')) {
+                button.removeClass('regtype_confirm_delete').text('Disconnect');
+            }
+        }, 4000);
+        return;
+    }
+    if (ConfirmLeaveAdminPage()) {
+        SendStripeRequest(button, {method: 'DisconnectStripeAccount'}, 'Disconnecting...');
+    }
+}
+
+function SendStripeRequest(button, data, busy_text) {
+    var form = $("#event_settings_form");
+    var button_text = button.text();
+    var fail = function(messages) {
+        button.prop('disabled', false).text(button_text);
+        ShowUploadStatus($("#stripe_messages"), [].concat(messages).join(' '), true);
+    };
+    button.prop('disabled', true).text(busy_text);
+    $.ajax({
+        url: 'STRIPEManagement.php',
+        type: 'POST',
+        dataType: 'json',
+        data: $.extend({event_id: form.attr('event_id'), csrf_token: form.attr('csrf_token')}, data),
+        success: function(results) {
+            if (results[0] != 'Pass') {
+                fail(results[1]);
+            } else if (results[1].url) {
+                window.location.href = results[1].url;
+            } else {
+                admin_changed_fields = [];
+                RenderEditEventSettings(form.attr('event_id'), 'payments');
+            }
+        },
+        error: function() {
+            fail('Stripe could not be reached. Please try again.');
+        }
+    });
+}
+
+// Back from Stripe (OpenStripeReturn in adminmenu.js): bring the Stripe section into view
+function ShowStripeReturn() {
+    if (!admin_stripe_return) {
+        return;
+    }
+    if (admin_stripe_return === 'expired') {
+        ShowUploadStatus($("#stripe_messages"), 'That Stripe link had expired. Click Continue on Stripe for a new one.', true);
+    }
+    admin_stripe_return = '';
+    $("#stripe_connect").closest('.payment_method')[0].scrollIntoView({block: 'center'});
+}

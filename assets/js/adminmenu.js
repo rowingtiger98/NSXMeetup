@@ -35,6 +35,7 @@ var ADMIN_FORM_SAVES = /^(SaveEventSettings|SaveRegistrant|SaveAddPassenger|(Add
 
 var admin_page_requests = [];   // the open page's loading requests
 var admin_changed_fields = [];  // fields typed in or picked since the last save
+var admin_stripe_return = '';   // 'back' or 'expired' just after coming back from Stripe's sign-up page
 
 // -------------------------------------------------------------------------------------
 // Function: 	RenderMyAccountManage
@@ -85,7 +86,7 @@ function LoadAdminMenu(method) {
                 OpenAdminTool(this);
             });
 
-            var first_tool = $(".admin_menu_tool")[0];
+            var first_tool = (admin_stripe_return && $('.admin_menu_tool[action="edit_event_payments"]')[0]) || $(".admin_menu_tool")[0];
             if (first_tool) {
                 OpenAdminTool(first_tool);
             } else {
@@ -169,6 +170,27 @@ function StartAccountPage() {
         tinymce.remove();
     }
     $("#main_content_container").html('<p id="account_page_loading">Loading...</p>');
+}
+
+// -------------------------------------------------------------------------------------
+// Function: 	OpenStripeReturn
+// Description: Stripe sends an admin back to MyAccountInfo.php?stripe_event=N&stripe=back
+//              after its sign-up page: open that event's Payment Options. Returns false
+//              for an ordinary visit.
+// -------------------------------------------------------------------------------------
+function OpenStripeReturn() {
+    var params = new URLSearchParams(window.location.search);
+    var event_id = params.get('stripe_event') || '';
+    if (!/^\d+$/.test(event_id)) {
+        return false;
+    }
+    admin_stripe_return = (params.get('stripe') === 'expired') ? 'expired' : 'back';
+    try {
+        localStorage.setItem(ADMIN_EVENT_KEY, event_id);
+    } catch (e) {}
+    history.replaceState(null, '', window.location.pathname);  // so a reload is an ordinary visit
+    $("#myaccount_link_managing")[0].click();
+    return true;
 }
 
 // Hides the menu, for the header's other pages (Account Information, Events You've Registered For)

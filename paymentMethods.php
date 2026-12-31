@@ -118,6 +118,9 @@ function HandlePaymentReady(array $event, $method) {
 function EnabledPaymentMethods(array $event) {
     $enabled = [];
     foreach (PAYMENT_METHODS as $method => $info) {
+        if ($method === 'stripe') {
+            continue;  // not on the checkout page yet - admins can connect their account (stripeAccounts.php)
+        }
         if (!empty($event[$info['column']])) {
             $enabled[$method] = $info['name'];
         }

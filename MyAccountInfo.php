@@ -84,7 +84,6 @@ if ($admin_rights == 'NOT SET') {
 		<script>
 		  $( document ).ready(function() {
 		    var user_role = $("#main").attr('user_role');
-			RenderMyAccountInformation();
 
 			var elms = document.querySelectorAll('[id*="myaccount_link_"]');
 			console.log(elms.length);
@@ -92,6 +91,10 @@ if ($admin_rights == 'NOT SET') {
 					elms[i].onclick = HandleMyAccountButtonActionClick;
 			}
             
+            // Coming back from Stripe's sign-up page opens Payment Options (adminmenu.js)
+            if (!OpenStripeReturn()) {
+                RenderMyAccountInformation();
+            }
             console.log('user role = ' + user_role);
 			if (user_role == 'admin') {
 			  document.querySelector('[id="find_edit_registration"]').onclick = RenderFindEditRegistration;

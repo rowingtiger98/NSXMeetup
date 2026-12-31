@@ -26,3 +26,9 @@ const APP_IDLE_TIMEOUT = 300;
 // Google reCAPTCHA secret key (server-side verification only - the public site
 // key stays in the page markup). https://www.google.com/recaptcha/admin
 const RECAPTCHA_SECRET_KEY = 'change-me';
+
+// The site's own Stripe secret key (server-side only - never in a page or the repository).
+// Event admins connect their own Stripe accounts to it in Payment Options.
+// sk_test_... for testing, sk_live_... for real payments. Leave empty for no card payments.
+// https://dashboard.stripe.com/apikeys
+const STRIPE_SECRET_KEY = '';

@@ -435,3 +435,16 @@
     padding: 0 1rem;
     line-height: calc(2.5rem - 2px);
 }
+
+/* The Stripe section of Payment Options (RenderStripeConnect in stripeAccounts.php) */
+#stripe_connect p {
+    margin: 0 0 1rem 0;
+}
+
+#stripe_connect .registrant_status {
+    margin-left: 0.5rem;
+}
+
+#stripe_connect .stripe_test_mode {
+    color: #ffcc00;
+}

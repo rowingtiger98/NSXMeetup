@@ -16,6 +16,7 @@ require_once __DIR__ . '/databaseFunctions.php';
 require_once __DIR__ . '/eventImages.php';
 require_once __DIR__ . '/eventAdmin.php';
 require_once __DIR__ . '/paymentMethods.php';
+require_once __DIR__ . '/stripeAccounts.php';  // RenderStripeConnect()
 
 app_session_start();
 
@@ -110,9 +111,6 @@ function EventSettingsFields($tool) {
     foreach (PAYMENT_METHODS as $method => $info) {
         $methods[$info['column']] = ['label' => $info['name'], 'type' => 'checkbox', 'rendered_by' => 'payment_methods'];
     }
-    $methods['EVENT_Stripe_Public_Key'] = ['label' => 'Stripe Publishable Key', 'type' => 'text', 'max' => 128, 'rendered_by' => 'payment_methods',
-                                           'drawer' => 'stripe',
-                                           'help' => 'The publishable key (starts with pk_). Never enter the secret key (sk_) here.'];
     foreach (HANDLE_PAYMENT_METHODS as $method => $info) {
         $name = PAYMENT_METHODS[$method]['name'];
         $methods[$info['handle_column']] = ['label' => $info['handle_label'], 'type' => 'handle', 'payment_method' => $method,
@@ -181,8 +179,9 @@ function EventSettingsDisplayValue($field, $value) {
 /*              Collect Payments is checked (eventsettings.js shows and     */
 /*              hides it). Fields marked 'drawer' => <method> in            */
 /*              EventSettingsFields go in that method's drawer, plus a QR   */
-/*              code upload for HANDLE_PAYMENT_METHODS; the other drawers   */
-/*              are placeholders for now.                                   */
+/*              code upload for HANDLE_PAYMENT_METHODS. Stripe's has the    */
+/*              event's connected account (RenderStripeConnect); Zelle's is */
+/*              a placeholder for now.                                      */
 /* Inputs:      $event - the event row, $separator - the row divider HTML.  */
 /* Returns:     HTML (a full-width column of the settings grid)             */
 /* ************************************************************************ */
@@ -239,6 +238,13 @@ function RenderPaymentMethodOptions($event, $separator) {
         }
         if (isset(HANDLE_PAYMENT_METHODS[$method])) {
             $output_html .= RenderPaymentQRCodeField($event, $method);
+            $drawer_fields++;
+        }
+        if ($method === 'stripe') {
+            $pdo = Create_SQL_PHP_DataObject(DB_NAME);
+            $stmt = $pdo->prepare('SELECT NSX_User_ID FROM nsx_meetup_user_accounts WHERE NSX_Username = ?');
+            $stmt->execute([$_SESSION['login_user']]);
+            $output_html .= '           <div id="stripe_connect">'.RenderStripeConnect($pdo, $event, (int)$stmt->fetchColumn()).'</div>';
             $drawer_fields++;
         }
         if (!$drawer_fields) {
@@ -521,16 +527,6 @@ function SaveEventSettings() {
         }
     }
     if ($tool['id'] === 'payments') {
-        $stripe_key = $values['EVENT_Stripe_Public_Key'];
-        if ($stripe_key !== '' && strpos($stripe_key, 'pk_') !== 0) {
-            $errors[] = (strpos($stripe_key, 'sk_') === 0 || strpos($stripe_key, 'rk_') === 0)
-                ? 'That is a Stripe SECRET key. Only the publishable key (pk_...) belongs here - the secret key must never be put on a web page.'
-                : 'Stripe Publishable Key must start with pk_.';
-        }
-        if ($values['EVENT_Collect_Payments'] && $values['EVENT_Enable_Stripe_Processing'] && $stripe_key === '') {
-            $errors[] = 'Stripe needs a Stripe Publishable Key - enter it under Stripe, or turn Stripe off.';
-        }
-
         foreach (HANDLE_PAYMENT_METHODS as $method => $info) {
             $name = PAYMENT_METHODS[$method]['name'];
             $link_on = !isset($info['link_column']) || !empty($values[$info['link_column']]);
