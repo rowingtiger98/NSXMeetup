@@ -39,6 +39,7 @@ if (isset($_POST['method']) && in_array($_POST['method'], EVENT_SETTINGS_METHODS
 /*              type: text | textarea | html | date | money | percent |     */
 /*                    checkbox | emails | image                             */
 /*              switch: draw a checkbox as an on/off slider                 */
+/*              if_exists: leave it out until its column has been added     */
 /*              null_ok: store NULL when left blank (column allows NULL)    */
 /*              widths: [label, input] column widths (default [6, 6])       */
 /*              Each admin tool card edits its own set of fields:           */
@@ -66,6 +67,9 @@ function EventSettingsFields($tool) {
                                                         .'When off, the button is disabled and says registration is not currently available.'],
             'EVENT_Sold_Out'              => ['label' => 'Sold Out', 'type' => 'checkbox',
                                                 'help' => 'Mark the event as sold out on the registration page.'],
+            'EVENT_Enable_Addon_Sales'    => ['label' => 'Add-On Sales', 'type' => 'checkbox', 'switch' => true, 'if_exists' => true,
+                                                'help' => 'Offer the items set up in Add-On Items on the registration form. '
+                                                        .'The event must also have Collect Payments on (Payment Options). Items aren\'t offered while the event is sold out.'],
             'EVENT_Enable_Account_Creation' => ['label' => 'Offer Account Creation', 'type' => 'checkbox',
                                                 'help' => 'Let people who register without logging in create an NSX Meetup account.'],
             'EVENT_Display_Sponsors'        => ['label' => 'Show Sponsors', 'type' => 'checkbox',
@@ -337,6 +341,7 @@ function RenderEditEventSettings() {
 
     foreach (EventSettingsFields($tool['id']) as $section => $fields) {
         $fields = array_filter($fields, function ($field) { return empty($field['rendered_by']); });
+        $fields = array_filter($fields, function ($field, $column) use ($event) { return empty($field['if_exists']) || array_key_exists($column, $event); }, ARRAY_FILTER_USE_BOTH);
         if (!$fields) {
             continue;
         }
@@ -433,6 +438,9 @@ function SaveEventSettings() {
 
     foreach (EventSettingsFields($tool['id']) as $fields) {
         foreach ($fields as $column => $field) {
+            if (!empty($field['if_exists']) && !array_key_exists($column, $event)) {
+                continue;
+            }
             $raw = isset($posted[$column]) && is_string($posted[$column]) ? trim($posted[$column]) : '';
             $label = $field['label'];
             $null_ok = !empty($field['null_ok']);

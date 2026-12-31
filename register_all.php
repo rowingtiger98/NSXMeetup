@@ -3,6 +3,7 @@ require_once 'SessionBootstrap.php';
 include_once 'QUESTIONFunctions.php' ;
 include_once 'CONTACTFunctions.php';
 include_once 'paymentMethods.php';
+include_once 'itemOrders.php';  // RenderItemShop()
 app_session_start();
 
 if(isset($_GET['event_id'])) {
@@ -46,6 +47,7 @@ if(isset($_SESSION['login_user'])){
 		<meta name="keywords" content="" />
 		<link rel="stylesheet" href="assets/css/main.css" />
 		<link rel="stylesheet" href="assets/css/nsxmeetup.css" />
+		<link rel="stylesheet" href="assets/css/itemshop.css?v=<?php echo filemtime(__DIR__.'/assets/css/itemshop.css'); ?>" />
 		<script src='https://www.google.com/recaptcha/api.js'></script>
 	</head>
 	<body class="is-preload">
@@ -104,6 +106,7 @@ if(isset($_SESSION['login_user'])){
                             }
                             ?>
                             <?php print RenderEventSpecificQuestions($event_data); ?>
+                            <?php print RenderItemShop($event_data); // add-on items, when the event sells any ?>
                         <div style="margin-top:1.25em;">
                             <?php if($event_data['EVENT_Collect_Payments']) { 
                                 $starting_balance = 0; // the registration type drop downs add each registrant's fee (see register.js)
@@ -154,6 +157,7 @@ if(isset($_SESSION['login_user'])){
 			<script src="assets/js/main.js"></script>
 			<script src="assets/js/mailer.js"></script>
 			<script src="assets/js/register.js?v=<?php echo filemtime(__DIR__.'/assets/js/register.js'); ?>"></script>
+            <script src="assets/js/itemshop.js?v=<?php echo filemtime(__DIR__.'/assets/js/itemshop.js'); ?>"></script>
             <script src="assets/js/checkout.js?v=<?php echo filemtime(__DIR__.'/assets/js/checkout.js'); ?>"></script>
 			
 			<script>
@@ -192,6 +196,9 @@ if(isset($_SESSION['login_user'])){
 
 				// Registration type drop downs (Event Registration Fee section)
 				InitRegistrationTypeSelection();
+
+				// Add-on items
+				InitItemShop();
 
 				// Guest Two Role selection
 				var elms = document.querySelectorAll('[name="driver_two_role_radio"]');
@@ -249,6 +256,7 @@ if(isset($_SESSION['login_user'])){
 				// Back from the checkout page's Change Registration - fill the form in again (after all the handlers above are set)
 				if (new URLSearchParams(window.location.search).get('restore') === '1') {
 					RestoreRegistrationForm($("#main_register_button").attr('event_id'));
+					RestoreItemShop($("#main_register_button").attr('event_id'));
 				}
 
 			  });

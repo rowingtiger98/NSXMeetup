@@ -13,6 +13,7 @@
 require_once __DIR__ . '/eventAdmin.php';
 require_once __DIR__ . '/paymentMethods.php';  // PrepayOptions() / ChosenPrepayOptions() for the balance
 require_once __DIR__ . '/registrantHistory.php';  // AppendRegistrantHistory() - Participant_Reg_History
+require_once __DIR__ . '/itemOrders.php';         // ItemOrders() / DeleteItemOrders() - add-on items
 require_once __DIR__ . '/registrantEdit.php';     // RegistrantApplyEdit() / RegistrantStoreEdit(), US_STATES
 
 app_session_start();
@@ -154,10 +155,13 @@ function DeleteRegistrant() {
     }
     $delete_ids = $passenger ? [$participant_id, (int)$passenger['Participant_ID']] : [$participant_id];
 
+    $item_orders = ItemOrders($pdo, $event['EVENT_ID'], $delete_ids);
+
     try {
         $pdo->beginTransaction();
         $placeholders = implode(',', array_fill(0, count($delete_ids), '?'));
         $pdo->prepare('DELETE FROM nsx_meetup_participants WHERE Participant_ID IN ('.$placeholders.')')->execute($delete_ids);
+        DeleteItemOrders($pdo, $event['EVENT_ID'], $delete_ids);
 
         // Re-read the list inside the transaction, so a registration made meanwhile isn't lost
         $stmt = $pdo->prepare('SELECT EVENT_Participants FROM nsx_meetup_events WHERE EVENT_ID = ?');
@@ -183,6 +187,12 @@ function DeleteRegistrant() {
     }
 
     $messages = [$passenger ? $row['Participant_Name'].' and '.$passenger['Participant_Name'].' have been deleted.' : $row['Participant_Name'].' has been deleted.'];
+    if ($item_orders) {
+        $messages[] = 'Their add-on items were deleted too: '.implode(', ', array_column($item_orders, 'description')).'.';
+        if (ItemOrdersCents($item_orders, true) > 0) {
+            $messages[] = $money(ItemOrdersCents($item_orders, true)).' had been paid for items - that needs refunding.';
+        }
+    }
     if ($driver) {
         /* The driver's history: who was removed, and what that does to what's owed */
         $changes = [
@@ -327,7 +337,7 @@ function SetRegistrantPaid() {
 function SendPaymentReceivedEmail(PDO $pdo, array $event, array $participant) {
     $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
     $event_name = (string)$event['EVENT_Name'];
-    $dates = EventDateRange($event['EVENT_Start_Date'] ?? null, $event['EVENT_End_Date'] ?? null);
+    $dates = RegistrantEventDates($event['EVENT_Start_Date'] ?? null, $event['EVENT_End_Date'] ?? null);
 
     $regtype = '';
     if (!empty($participant['Participant_Registration_Type'])) {
@@ -357,12 +367,12 @@ function SendPaymentReceivedEmail(PDO $pdo, array $event, array $participant) {
 }
 
 /* ************************************************************************ */
-/* Function:    EventDateRange                                              */
+/* Function:    RegistrantEventDates                                        */
 /* Description: An event's dates for an email, e.g. "May 28-31, 2026",      */
 /*              "May 30 - June 2, 2026", or just the one date.              */
 /* Returns:     string, or '' without a start date                          */
 /* ************************************************************************ */
-function EventDateRange($start, $end) {
+function RegistrantEventDates($start, $end) {
     $from = $start ? DateTime::createFromFormat('!Y-m-d', substr((string)$start, 0, 10)) : false;
     $to = $end ? DateTime::createFromFormat('!Y-m-d', substr((string)$end, 0, 10)) : false;
     if (!$from) {

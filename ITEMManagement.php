@@ -24,21 +24,13 @@
 /*                                                             */
 /*-------------------------------------------------------------*/
 require_once __DIR__ . '/eventAdmin.php';
+require_once __DIR__ . '/itemOrders.php';   // ITEM_OPTION_TYPES, ItemOptions(), ItemOrderedCounts(), ItemMoney()
 require_once __DIR__ . '/eventImages.php';  // EventItemImageDirectory(), ItemImages(), ItemImageURL(), CheckFrontpageImageUpload(), SaveFrontpageImage()
 
 app_session_start();
 
 const ITEM_METHODS = ['RenderItemsForSale', 'AddItemForSale', 'SaveItemForSale', 'SetItemForSaleActive', 'MoveItemForSale', 'DeleteItemForSale'];
 
-/* Option types: 'choices' - the admin lists choices to pick from. (items.js reads these from the form) */
-const ITEM_OPTION_TYPES = [
-    'SELECT'     => ['name' => 'Drop-down list',              'choices' => true],
-    'RADIO'      => ['name' => 'Buttons - pick one',          'choices' => true],
-    'CHECKBOXES' => ['name' => 'Checkboxes - pick any',       'choices' => true],
-    'CHECKBOX'   => ['name' => 'Single checkbox',             'choices' => false],
-    'TEXT'       => ['name' => 'Text box - one line',         'choices' => false],
-    'TEXTAREA'   => ['name' => 'Text box - several lines',    'choices' => false],
-];
 const ITEM_NAME_MAX        = 100;    // ITEM_Name and OPTION_Label are varchar(100)
 const ITEM_DESCRIPTION_MAX = 5000;
 const ITEM_CHOICE_TEXT_MAX = 100;
@@ -97,42 +89,6 @@ function ItemPosted(PDO $pdo, $event_id) {
 }
 
 /* ************************************************************************ */
-/* Function:    ItemOptions                                                 */
-/* Description: The options of the event's items, in order.                 */
-/* Returns:     array - ITEM_ID => list of ['id', 'type', 'label',          */
-/*              'required', 'cents', 'choices' => list of ['key', 'text',   */
-/*              'cents']]                                                   */
-/* ************************************************************************ */
-function ItemOptions(PDO $pdo, $event_id) {
-    $stmt = $pdo->prepare('SELECT o.* FROM nsx_meetup_addon_item_options o JOIN nsx_meetup_addon_items i ON i.ITEM_ID = o.ITEM_ID WHERE i.EVENT_ID = ? ORDER BY o.OPTION_Order_Number, o.OPTION_ID');
-    $stmt->execute([$event_id]);
-    $options = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $choices = json_decode((string)$row['OPTION_Choices'], true);
-        $options[(int)$row['ITEM_ID']][] = [
-            'id'       => (int)$row['OPTION_ID'],
-            'type'     => $row['OPTION_Type'],
-            'label'    => $row['OPTION_Label'],
-            'required' => (int)$row['OPTION_Required'],
-            'cents'    => (int)$row['OPTION_Price_Cents'],
-            'choices'  => is_array($choices) ? $choices : [],
-        ];
-    }
-    return $options;
-}
-
-/* ************************************************************************ */
-/* Function:    ItemOrderedCounts                                           */
-/* Description: How many of each of the event's items have been ordered.    */
-/* Returns:     array - ITEM_ID => quantity                                 */
-/* ************************************************************************ */
-function ItemOrderedCounts(PDO $pdo, $event_id) {
-    $stmt = $pdo->prepare('SELECT ITEM_ID, SUM(ORDER_Quantity) FROM nsx_meetup_addon_item_orders WHERE EVENT_ID = ? GROUP BY ITEM_ID');
-    $stmt->execute([$event_id]);
-    return array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
-}
-
-/* ************************************************************************ */
 /* Function:    ItemCents                                                   */
 /* Description: A typed dollar amount ("25", "$25.00") in cents.            */
 /* Returns:     int, or null if it isn't an amount up to ITEM_PRICE_MAX     */
@@ -140,14 +96,6 @@ function ItemOrderedCounts(PDO $pdo, $event_id) {
 function ItemCents($text) {
     $text = is_scalar($text) ? ltrim(trim((string)$text), '$') : '';
     return preg_match('/^(\d{1,4}(\.\d{0,2})?|\.\d{1,2})$/', $text) ? (int)round((float)$text * 100) : null;
-}
-
-/* ************************************************************************ */
-/* Function:    ItemMoney                                                   */
-/* Description: Cents as dollars, e.g. $25.00.                              */
-/* ************************************************************************ */
-function ItemMoney($cents) {
-    return '$'.number_format($cents / 100, 2);
 }
 
 /* ************************************************************************ */
@@ -613,11 +561,22 @@ function RenderItemsForSale() {
 
     $output_html  = '<h2>'.$h($event['EVENT_Name']).' Add-On Items</h2>';
     $output_html .= '<p>Extras people can buy when they register, such as shirts or experiences. For something every registrant should answer, use Form Questions instead.</p>';
-    // Take this line out when the registration form's shop is built
-    $output_html .= '<p><strong>The shop isn\'t on the registration form yet.</strong> Items you set up here will be ready for it.</p>';
-    if (empty($event['EVENT_Collect_Payments'])) {
-        $output_html .= '<p>This event doesn\'t collect payments. Turn payments on in Payment Options before selling items.</p>';
+    /* Whether registrants can see the items, and if not, why (ItemShopOpen) */
+    $blockers = [];
+    if (!array_key_exists('EVENT_Enable_Addon_Sales', $event)) {
+        $blockers[] = 'the Add-On Sales setting hasn\'t been added to the database yet (migrations/2026-12-31_addon_sales_switch.sql)';
+    } elseif (empty($event['EVENT_Enable_Addon_Sales'])) {
+        $blockers[] = 'Add-On Sales is off in Event Settings';
     }
+    if (empty($event['EVENT_Collect_Payments'])) {
+        $blockers[] = 'Collect Payments is off in Payment Options';
+    }
+    if (!empty($event['EVENT_Sold_Out'])) {
+        $blockers[] = 'the event is marked Sold Out in Event Settings';
+    }
+    $output_html .= $blockers
+        ? '<p><strong>Registrants can\'t see these items:</strong> '.$h(implode(', and ', $blockers)).'.</p>'
+        : '<p><strong>Add-On Sales is on.</strong> Items ticked For Sale are on the registration form.</p>';
     $output_html .= '<div id="item_tool" event_id="'.(int)$event['EVENT_ID'].'" csrf_token="'.$h(app_csrf_token()).'" max_pictures="'.ITEM_IMAGES_MAX.'">';
     $output_html .= '<p><a href="#" id="item_add_button" class="button primary small">Add an Item</a></p>';
     $output_html .= '<div id="item_list_messages" class="regtype_messages"></div>';

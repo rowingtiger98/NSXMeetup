@@ -73,9 +73,14 @@ async function RegisterForTheEvent(event) {
 	var id = 0;
 	console.log('Checking for missing fields');
 	var ready = CheckForMissingFields();
+	// Add-on items (itemshop.js) - checked too, so everything missing is outlined at once
+	var has_shop = (typeof ItemShopComplete === 'function');
+	if (has_shop && !ItemShopComplete()) {
+		ready = false;
+	}
 	var new_user_ids = {'driver1':'', 'driver2':''};
 	var entered = false;
-	var closed_message = ''; // set when the event's registration was turned off after this page loaded
+	var closed_message = ''; // why nobody was registered: registration was turned off after this page loaded, or an add-on item can't be ordered
 
 	if (ready) {
 		if (create_account == 'yes') {
@@ -113,6 +118,15 @@ async function RegisterForTheEvent(event) {
 				    console.log(driver1_results[1]);
 				} else if (driver1_results[0] === "closed") {
 				    closed_message = driver1_results[1];
+				} else if (driver1_results[0] === "items") {
+					// Something chosen in the shop can't be ordered (e.g. it just sold out) - nobody was registered
+				    closed_message = driver1_results[1];
+					if (create_account == 'yes') {
+						// Their account was already created, so the next try mustn't create it again
+						$("#driver_one_contact_container").attr('create_account', 'no');
+						$("#password_information_container_driver1").removeClass("active");
+						$("#info_field_create_nsxmeetup_newuser_accnt").prop({checked: false, disabled: true});
+					}
 				} else {
 					console.log('driver1 failure');
 				}
@@ -155,6 +169,9 @@ async function RegisterForTheEvent(event) {
 			}
 			// So Change Registration on the checkout page can bring the form back filled in
 			SaveRegistrationForm(event_id);
+			if (has_shop) {
+				SaveItemShop(event_id);
+			}
 			// The server remembers who was just registered, so only the event goes in the link
 			window.location.href = 'event_checkout.php?event_id=' + encodeURIComponent(event_id);
 
@@ -167,7 +184,7 @@ async function RegisterForTheEvent(event) {
 				
 		} 
 		else if (closed_message) {
-			$("#event_registration_results_text").html('<p>' + $('<div>').text(closed_message).html() + '</p>');
+			$("#event_registration_results_text").html('<p>' + $('<div>').text(closed_message).html().replace(/\n/g, '<br>') + '</p>');
 			alert(closed_message);
 		}
 		else {
@@ -593,13 +610,16 @@ function EnterUserToParticipantDatabase(driver, role, event_id) {
 	// The registration type chosen in the Event Registration Fee section (only there when the event collects payments)
 	var registration_type = $("#regtype_select_"+driver).val() || '';
 
+	// The add-on items belong to the main registrant
+	var item_order = (driver == 'driver1' && typeof ItemShopOrder === 'function') ? JSON.stringify(ItemShopOrder()) : '';
+
 	console.log('Entering '  +driver);
 
 	return new Promise((resolve, reject) => {
 	  $.ajax({
 	    url: 'GENERALFunctions.php',
 	    type: 'POST',
-	    data: {method: 'EnterDriverInformation', name:name, email:email, cell:cell, street:street, city:city, state:state.value, zip:zip, car_info:car_info, driver_choices:driver_choices, role:role, travel_with:travel_with, car_generation:car_generation, post_attend:post_attend, social_media_info:social_media_info, event_display_name:event_display_name.value, shared_information_choices:shared_information_choices, event_id:event_id, balance:balance, sold_out:sold_out, registration_type:registration_type, new_registration:(driver == 'driver1') ? 'yes' : 'no'},
+	    data: {method: 'EnterDriverInformation', name:name, email:email, cell:cell, street:street, city:city, state:state.value, zip:zip, car_info:car_info, driver_choices:driver_choices, role:role, travel_with:travel_with, car_generation:car_generation, post_attend:post_attend, social_media_info:social_media_info, event_display_name:event_display_name.value, shared_information_choices:shared_information_choices, event_id:event_id, balance:balance, sold_out:sold_out, registration_type:registration_type, new_registration:(driver == 'driver1') ? 'yes' : 'no', item_order:item_order},
 	    success: function(data) {
 	  	//   alert(data);
 		  resolve(data);

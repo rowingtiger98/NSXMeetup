@@ -16,6 +16,7 @@ require_once __DIR__ . '/SessionBootstrap.php';
 require_once __DIR__ . '/databaseFunctions.php';
 require_once __DIR__ . '/paymentMethods.php';
 require_once __DIR__ . '/registrantHistory.php';
+require_once __DIR__ . '/itemOrders.php';  // ItemOrders(), DeleteItemOrders() - add-on items
 app_session_start();
 
 $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
@@ -63,7 +64,8 @@ $payment_methods = $event ? EnabledPaymentMethods($event) : [];
 
 /* The registrants entered from this browser session (RememberCheckoutParticipant in GENERALFunctions.php) */
 $registrants = [];
-$total_due = 0;  // cents - registrations still owed, plus the processing fee
+$item_orders = [];  // the add-on items ordered with the registration
+$total_due = 0;  // cents - registrations and items still owed, plus the processing fee
 $processing_fee = 0;  // cents
 $checkout_ids = $event ? array_map('intval', $_SESSION['checkout_participants'][(int)$event['EVENT_ID']] ?? []) : [];
 if ($checkout_ids) {
@@ -77,6 +79,7 @@ if ($checkout_ids) {
     $stmt->execute(array_merge($checkout_ids, [(int)$event['EVENT_ID']]));
     $registrants = $stmt->fetchAll(PDO::FETCH_ASSOC);
     $prepay_options = PrepayOptions($pdo, $event['EVENT_ID']);
+    $item_orders = ItemOrders($pdo, $event['EVENT_ID'], array_column($registrants, 'Participant_ID'));
     $pdo = null;
     foreach ($registrants as &$registrant) {
         // What makes up each registrant's balance: their registration type and the pre-pay options they checked
@@ -95,6 +98,7 @@ if ($checkout_ids) {
             $total_due += (int)$registrant['Participant_Balance_Due'];
         }
     }
+    $total_due += ItemOrdersCents($item_orders);
     // The processing fee applies to every payment method
     $processing_fee = ProcessingFeeCents($total_due, $event['EVENT_Processing_Percentage']);
     $total_due += $processing_fee;
@@ -107,6 +111,11 @@ $pledges = [];
 foreach ($registrants as $registrant) {
     if (empty($registrant['Participant_Balance_Paid'])) {
         $pledges[] = (string)$registrant['Participant_Payment_Method'];
+    }
+}
+foreach ($item_orders as $order) {
+    if (!$order['paid']) {
+        $pledges[] = $order['method'];
     }
 }
 $pledges = array_unique($pledges);
@@ -156,6 +165,10 @@ function RecordCheckoutPaymentMethod(array $event, $method) {
         $stmt->execute($params);
         $previous = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
         $pdo->prepare('UPDATE nsx_meetup_participants SET Participant_Payment_Method = ? WHERE '.$where)->execute(array_merge([$method], $params));
+        if (ItemTablesReady($pdo)) {
+            $pdo->prepare('UPDATE nsx_meetup_addon_item_orders SET ORDER_Payment_Method = ? WHERE Participant_ID IN ('.$placeholders.') AND EVENT_ID = ? AND ORDER_Paid = 0')
+                ->execute(array_merge([$method], $params));
+        }
     } catch (PDOException $e) {
         error_log('RecordCheckoutPaymentMethod failed for event '.$event['EVENT_ID'].': '.$e->getMessage());
         return;
@@ -195,6 +208,7 @@ function RenderHandlePayment($method, array $event, $total_due, array $registran
             $names[] = $registrant['Participant_Name'];
         }
     }
+    $names = $names ?: [$registrants[0]['Participant_Name']];  // only items left to pay
     $note = $event['EVENT_Name'].' - '.implode(', ', $names);
 
     // The admins' instructions (HTML for PayPal, plain text for Venmo), or the default (plain text)
@@ -234,7 +248,7 @@ function RenderHandlePayment($method, array $event, $total_due, array $registran
 /* ************************************************************************ */
 /* Function:    RemoveUnpaidCheckoutParticipants                            */
 /* Description: Deletes the registrants saved from this browser session for */
-/*              the event that haven't paid, takes them off the event's     */
+/*              the event that haven't paid (and their item orders), takes them off the event's     */
 /*              participant list, and forgets them.                         */
 /* ************************************************************************ */
 function RemoveUnpaidCheckoutParticipants(array $event) {
@@ -252,9 +266,13 @@ function RemoveUnpaidCheckoutParticipants(array $event) {
         $stmt = $pdo->prepare('SELECT Participant_ID FROM nsx_meetup_participants WHERE Participant_ID IN ('.$placeholders.') AND Event_ID = ? AND COALESCE(Participant_Balance_Paid, 0) = 0');
         $stmt->execute(array_merge($ids, [$event_id]));
         $remove = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        // Someone whose add-on items have been paid for stays, with their order
+        $paid_items = array_filter(ItemOrders($pdo, $event_id, $remove), function ($order) { return $order['paid']; });
+        $remove = array_values(array_diff($remove, array_column($paid_items, 'participant_id')));
         if ($remove) {
             $placeholders = implode(',', array_fill(0, count($remove), '?'));
             $pdo->prepare('DELETE FROM nsx_meetup_participants WHERE Participant_ID IN ('.$placeholders.')')->execute($remove);
+            DeleteItemOrders($pdo, $event_id, $remove);
 
             $stmt = $pdo->prepare('SELECT EVENT_Participants FROM nsx_meetup_events WHERE EVENT_ID = ?');
             $stmt->execute([$event_id]);
@@ -340,6 +358,18 @@ function RemoveUnpaidCheckoutParticipants(array $event) {
                                             <tr class="checkout_item">
                                                 <td><?php echo $h($item['description']); ?></td>
                                                 <td class="checkout_amount"><?php echo $format_cents($item['cents']); ?></td>
+                                            </tr>
+                                        <?php } ?>
+                                    <?php } ?>
+                                    <?php if ($item_orders) { ?>
+                                        <tr class="checkout_registrant">
+                                            <td>Add-On Items</td>
+                                            <td class="checkout_amount"><?php echo ItemOrdersCents($item_orders) > 0 || !ItemOrdersCents($item_orders, true) ? $format_cents(ItemOrdersCents($item_orders)) : 'Paid'; ?></td>
+                                        </tr>
+                                        <?php foreach ($item_orders as $order) { ?>
+                                            <tr class="checkout_item">
+                                                <td><?php echo $h($order['description']); ?></td>
+                                                <td class="checkout_amount"><?php echo $format_cents($order['cents']).($order['paid'] ? ' (paid)' : ''); ?></td>
                                             </tr>
                                         <?php } ?>
                                     <?php } ?>

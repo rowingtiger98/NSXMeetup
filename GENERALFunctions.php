@@ -3,6 +3,7 @@
     require_once __DIR__ . '/SessionBootstrap.php';
     require_once __DIR__ . '/paymentMethods.php';
     require_once __DIR__ . '/eventImages.php';  // ExperienceBannerURL()
+    require_once __DIR__ . '/itemOrders.php';   // ItemCheckOrder(), StoreItemOrder(), ItemOrders() - add-on items
 
     require_once __DIR__ . '/endpointGuard.php';  // EndpointDispatch() - only the methods below, each for the callers it names
     const GENERAL_METHODS = [
@@ -422,6 +423,19 @@ function RenderPaymentInformation($driver1, $driver2, $event_id, $send_email = t
             $charges_html .= '<td style="text-align:right;">'.($paid ? '<s>$'.number_format($cents / 100, 2).'</s> Paid' : '$'.number_format($cents / 100, 2)).'</td>';
             $charges_html .= '</tr>';
         }
+        /* Add-on items (itemOrders.php) - ordered by driver one, for the whole registration */
+        $item_orders = ItemOrders(Create_SQL_PHP_DataObject(DB_NAME), $event_id, [$driver1, $driver2]);
+        foreach ($item_orders as $order) {
+            $anyone_paid = $anyone_paid || $order['paid'];
+            $charges_html .= '<tr>';
+            $charges_html .= '<td>'.htmlspecialchars($order['description'], ENT_QUOTES | ENT_SUBSTITUTE).($order['paid'] ? ' (paid - thank you)' : '').':</td>';
+            $charges_html .= '<td style="text-align:right;">'.($order['paid'] ? '<s>$'.number_format($order['cents'] / 100, 2).'</s> Paid' : '$'.number_format($order['cents'] / 100, 2)).'</td>';
+            $charges_html .= '</tr>';
+            if ($pay_later === '' && !$order['paid'] && isset(HANDLE_PAYMENT_METHODS[$order['method']])) {
+                $pay_later = $order['method'];  // only the items were still to pay at checkout
+            }
+        }
+        $unpaid_cents += ItemOrdersCents($item_orders);
         $total_due = $unpaid_cents / 100;
 
         // The processing fee applies to every payment method (same math as the checkout page)
@@ -444,6 +458,7 @@ function RenderPaymentInformation($driver1, $driver2, $event_id, $send_email = t
         if ($pay_later !== '' && $total_due > 0) {
             $output_html = '<h3>Payment Instructions</h3>';
             $still_owing = array_filter([$driver1_row, $driver2_row], function ($person) { return $person && empty($person['Participant_Balance_Paid']); });
+            $still_owing = $still_owing ?: [$driver1_row];  // only items left to pay
             $output_html .= RenderPayLaterInstructions($pay_later, $row, $still_owing, (int)round($total_due * 100));
             $output_html .= '<h3>Charges Information</h3>';
         } elseif ($row['EVENT_PayPal_Description'] != '') {
@@ -492,9 +507,7 @@ function RenderPayLaterInstructions($method, array $event, array $participants, 
 
     $names = [];
     foreach ($participants as $participant) {
-        if (empty($participant['Participant_Balance_Paid'])) {
-            $names[] = $participant['Participant_Name'];
-        }
+        $names[] = $participant['Participant_Name'];
     }
     $note = $event['EVENT_Name'].' - '.implode(', ', $names);
 
@@ -558,6 +571,12 @@ function BuildConfirmationPage($driver1, $driver2, $event_id, $collect_payment, 
     $page_header = ($sold_out == 'yes') ? '<h2>WAIT LIST CONFIRMATION</h2>' : '<h2>REGISTRATION CONFIRMATION</h2>';
 
     $attend_columns = CreateConfirmationPageAttendColumnnsObject($event_id);
+
+    // Someone who ordered add-on items always sees what they owe (the registration form can't say the event
+    // collects payments when it has no questions - collect_payments is on that section)
+    if ($collect_payment != 'yes' && $sold_out != 'yes' && ItemOrders(Create_SQL_PHP_DataObject(DB_NAME), $event_id, [$driver1, $driver2])) {
+        $collect_payment = 'yes';
+    }
 
     if ($collect_payment == 'yes') {
 
@@ -1087,6 +1106,9 @@ function EnterDriverInformation() {
         }
 	    $results[] =  'It appears that '.htmlspecialchars($name, ENT_QUOTES).' has already registered for this event using email address '.htmlspecialchars($email, ENT_QUOTES).'. If this is not correct, please contact us at general_information@nsxmeetup.com and we will resolve the issue.';
         closeDB($conn);
+        if (trim((string)($_POST['item_order'] ?? '')) !== '' && $_POST['item_order'] !== '[]') {
+            $results[1] .= ' The add-on items you chose were not ordered.';
+        }
 	} else {
 
 		$event_query_results = PreparedQuery($conn, "SELECT * from `nsx_meetup_events` WHERE `EVENT_ID` = ?", [(int)$event_id]);
@@ -1132,13 +1154,27 @@ function EnterDriverInformation() {
         if ($party_driver_id) {
             $sth->bindValue(':registered_with', $party_driver_id, PDO::PARAM_INT);
         }
+		ItemTablesReady($dbh);  // looked up before the transaction - the stock check in it must be its first read (ItemCheckOrder)
 		try {
 			$dbh->beginTransaction();
+			// The add-on items driver one chose are checked first, and saved with them - or nobody is
+			$item_lines = [];
+			if (($_POST['new_registration'] ?? '') === 'yes') {
+				list($item_lines, $item_errors) = ItemCheckOrder($dbh, $event_check, $_POST['item_order'] ?? '');
+				if ($item_errors) {
+					$dbh->rollBack();
+					echo json_encode(['items', implode("\n", $item_errors)], JSON_INVALID_UTF8_SUBSTITUTE);
+					return;
+				}
+			}
 			$sth->execute();
-			$results[] = 'success';
-			$results[] = $dbh->lastInsertId();
 			$new_participant_idnnum = $dbh->lastInsertId();
+			if ($item_lines) {
+				StoreItemOrder($dbh, $event_id, $new_participant_idnnum, $item_lines);
+			}
 			$dbh->commit();
+			$results[] = 'success';
+			$results[] = $new_participant_idnnum;
 			RememberCheckoutParticipant($event_id, $new_participant_idnnum, ($_POST['new_registration'] ?? '') === 'yes');
 
 			// Now that the person has been entered into system as a participant, the person needs to 
@@ -1159,11 +1195,13 @@ function EnterDriverInformation() {
 			$eventsth->execute();
 			$eventdbh->commit();					
 			
-		} catch(PDOExecption $e) {
-		
-			$dbh->rollback();
-			$results[] = 'fail';
-			$results[] = $e->getMessage();
+		} catch(PDOException $e) {
+			error_log('EnterDriverInformation failed for event '.(int)$event_id.': '.$e->getMessage());
+			if ($dbh->inTransaction()) {
+				$dbh->rollBack();
+				$results = ['fail', 'The registration could not be saved.'];
+			}
+			// Otherwise the registrant was saved, and only the event's participant list wasn't updated
 		}        
 	}
 	echo json_encode($results);

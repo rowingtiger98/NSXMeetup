@@ -1,0 +1,123 @@
+/* Add-On Items on the registration form (RenderItemShop in itemOrders.php, assets/js/itemshop.js) */
+.shop_item {
+	padding: 1.25em 0;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.25);
+}
+.shop_item_details {
+	display: flex;
+	gap: 1.25em;
+	margin-bottom: 1em;
+}
+.shop_item_pictures {
+	flex: 0 0 11em;
+}
+.shop_item_picture {
+	display: block;
+	width: 11em;
+	height: 11em;
+	object-fit: contain;
+	border-radius: 4px;
+	background: rgba(255, 255, 255, 0.06);
+}
+.shop_item_thumbnails {
+	max-width: 11em;
+	display: flex;
+	gap: 0.4em;
+	margin-top: 0.4em;
+}
+.shop_item_thumbnails button.shop_item_thumbnail {
+	flex: 1 1 0;
+	min-width: 0;
+	height: 3.25em;
+	padding: 0;
+	line-height: 0;
+	border: 2px solid transparent;
+	border-radius: 4px;
+	background: none;
+	box-shadow: none;
+	overflow: hidden;
+}
+.shop_item_thumbnails button.shop_item_thumbnail.selected {
+	border-color: #ffcc00;
+}
+.shop_item_thumbnail img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.shop_item_text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.shop_item_text h4 {
+	margin: 0 0 0.5em 0;
+}
+.shop_item_text p {
+	margin: 0 0 0.5em 0;
+}
+.shop_item_price {
+	margin-left: 0.5em;
+	color: #ffcc00;
+	white-space: nowrap;
+}
+.shop_item_notes, .shop_required {
+	font-size: 0.85em;
+	opacity: 0.8;
+}
+.shop_sold_out {
+	margin: 0;
+	font-weight: 700;
+	color: #ffcc00;
+}
+.shop_line {
+	margin-bottom: 1em;
+	padding: 1em;
+	border: 1px solid rgba(255, 255, 255, 0.25);
+	border-radius: 4px;
+}
+.shop_label {
+	display: block;
+	margin: 0 0 0.25em 0;
+	font-weight: 600;
+}
+.shop_choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25em 1.5em;
+}
+.shop_option.missing select, .shop_option.missing input[type="text"], .shop_option.missing textarea,
+.shop_option.missing .shop_choices, .shop_option.missing input[type="checkbox"] + label {
+	outline: 2px solid #ffcc00;
+	outline-offset: 2px;
+	border-radius: 4px;
+}
+.shop_line_footer {
+	display: flex;
+	align-items: flex-end;
+	gap: 1.25em;
+	margin-top: 1em;
+}
+.shop_quantity_field {
+	flex: 0 0 6.5em;
+}
+.shop_line_total {
+	flex: 1 1 auto;
+	text-align: right;
+	font-weight: 700;
+	line-height: 2.75em;
+}
+.shop_total {
+	margin: 1em 0 0 0;
+	text-align: right;
+	font-weight: 700;
+	color: #ffcc00;
+}
+@media screen and (max-width: 736px) {
+	.shop_item_details {
+		flex-direction: column;
+	}
+	.shop_line_footer {
+		flex-wrap: wrap;
+	}
+}
