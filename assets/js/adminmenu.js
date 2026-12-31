@@ -12,6 +12,7 @@ var ADMIN_TOOLS = {
     download_labels_csv:                 function() { Download_Labels_CSV.call(this); },
     edit_registration_types:             function(event_id) { RenderRegistrationTypes(event_id); },
     edit_form_questions:                 function(event_id) { RenderEventQuestions(event_id); },
+    edit_items_for_sale:                 function(event_id) { RenderItemsForSale(event_id); },
     edit_event_payments:                 function(event_id) { RenderEditEventSettings(event_id, 'payments'); },
     edit_event_settings:                 function(event_id) { RenderEditEventSettings(event_id, 'settings'); },
     edit_weekend_events:                 function(event_id) { RenderWeekendEvents(event_id); },
@@ -25,11 +26,11 @@ var ADMIN_EVENT_KEY = 'nsxmeetup_managed_event';     // remembers the last event
 
 // Fields that save themselves as they change (or only filter a list, or hold nothing worth keeping),
 // so leaving them isn't losing anything
-var ADMIN_SELF_SAVING_FIELDS = '#participant_name_search, #my_account_password_current, .regtype_enabled_checkbox, .experience_display_checkbox, .question_active_checkbox, '
+var ADMIN_SELF_SAVING_FIELDS = '#participant_name_search, #my_account_password_current, .regtype_enabled_checkbox, .experience_display_checkbox, .question_active_checkbox, .item_active_checkbox, '
     + '[id^="participant_paid_checkbox_"], .event_banner_show_checkbox, .event_banner_frontpage_checkbox, input[type="file"][id$="_upload"], '
     + '#edit_sponsor_logo, #sponsor_management_interface input, #sponsorship_level_management_interface input';
 // Requests that save a whole form
-var ADMIN_FORM_SAVES = /^(SaveEventSettings|SaveRegistrant|SaveAddPassenger|(Add|Save)(RegistrationType|WeekendEvent|EventQuestion)|Update(Sponsor|SponsorshipLevel)Details|EnterNew\w+|Import\w+|SaveMy\w+|ChangeMyPassword)$/;
+var ADMIN_FORM_SAVES = /^(SaveEventSettings|SaveRegistrant|SaveAddPassenger|(Add|Save)(RegistrationType|WeekendEvent|EventQuestion|ItemForSale)|Update(Sponsor|SponsorshipLevel)Details|EnterNew\w+|Import\w+|SaveMy\w+|ChangeMyPassword)$/;
 
 var admin_page_requests = [];   // the open page's loading requests
 var admin_changed_fields = [];  // fields typed in or picked since the last save

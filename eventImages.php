@@ -21,6 +21,7 @@ const EVENT_BANNER_MAX_IMAGES    = 6;             // banner images an event's ba
 const EVENT_BANNER_MAX_WIDTH     = 1920;          // banner uploads are scaled down to fit 1920 x 1280
 const EVENT_BANNER_MAX_HEIGHT    = 1280;
 const EVENT_FRONTPAGE_BANNERS    = 3;             // banner images an event may put on the site's front page
+const ITEM_IMAGES_MAX          = 3;             // pictures an item for sale may have
 const SITE_BANNER_DIR            = 'images/banners';  // the front page's own "Welcome to NSX Meetup" images (copied to the server by hand)
 const SITE_BANNER_MIN_SLIDES     = 6;             // the front page banner is topped up to this many with SITE_BANNER_DIR images
 const SITE_BANNER_MAX_SLIDES     = 9;
@@ -293,6 +294,40 @@ function AttractionImageURL($image, $event_id) {
     } else {
         $path = 'assets/images/attractions/'.(int)$event_id.'/'.basename($image);
     }
+    return function_exists('app_url') ? app_url($path) : $path;
+}
+
+/* ************************************************************************ */
+/* Function:    EventItemImageDirectory                                     */
+/* Description: The site-relative folder for pictures of an event's items   */
+/*              for sale, e.g. events/TestEvent/images/items.               */
+/* Inputs:      $directory - the event's EVENT_Directory.                   */
+/* Returns:     string, or '' if the directory name isn't usable.           */
+/* ************************************************************************ */
+function EventItemImageDirectory($directory) {
+    $event_dir = EventImagesDirectory($directory);
+    return ($event_dir === '') ? '' : $event_dir.'/items';
+}
+
+/* ************************************************************************ */
+/* Function:    ItemImages                                                  */
+/* Description: An item's picture paths, main picture first.                */
+/* Inputs:      $json - ITEM_Images.                                        */
+/* Returns:     array of site-relative paths                                */
+/* ************************************************************************ */
+function ItemImages($json) {
+    $paths = json_decode((string)$json, true);
+    return array_values(array_filter(is_array($paths) ? $paths : [], function ($path) {
+        return is_string($path) && preg_match('#^events/[A-Za-z0-9_-]+/images/items/[A-Za-z0-9_.-]+$#', $path);
+    }));
+}
+
+/* ************************************************************************ */
+/* Function:    ItemImageURL                                                */
+/* Description: The URL of one of an item's pictures (from ItemImages).     */
+/* Returns:     string                                                      */
+/* ************************************************************************ */
+function ItemImageURL($path) {
     return function_exists('app_url') ? app_url($path) : $path;
 }
 

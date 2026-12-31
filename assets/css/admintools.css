@@ -271,3 +271,96 @@
 #local_attractions_menu > .button {
     justify-content: center;
 }
+
+/* Add-On Items (ITEMManagement.php, assets/js/items.js) */
+.item_thumbnail {
+    display: block;
+    width: 4rem;
+    height: 4rem;
+    object-fit: cover;
+    border-radius: 4px;
+}
+
+#item_tool .regtype_modal .modal-content {
+    margin: 3rem auto;
+}
+
+#item_tool input[type="date"] {
+    display: block;
+    width: 100%;
+    height: 2.5rem;
+    padding: 0 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.075);
+    color: inherit;
+    color-scheme: dark; /* a light calendar icon and dark picker */
+    font-family: inherit;
+    font-size: inherit;
+}
+
+#item_pictures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
+.item_picture {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: 9rem;
+    margin-bottom: 1rem;
+}
+
+    .item_picture img {
+        width: 100%;
+        height: 9rem;
+        object-fit: contain;
+        border-radius: 4px;
+        background-color: #1c1c1c;
+    }
+
+    .item_picture .button,
+    .item_picture_main {
+        width: 100%;
+        height: 2.25rem;
+        margin: 0;
+        padding: 0;
+        line-height: 2.25rem;
+        text-align: center;
+    }
+
+    .item_picture_main {
+        font-size: 0.85em;
+        opacity: 0.8;
+    }
+
+.item_option {
+    margin: 0.75rem 0;
+    padding: 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 4px;
+}
+
+    .item_option:first-child .item_option_up_button {
+        display: none;
+    }
+
+    .item_option .item_choice_price {
+        flex: 0 0 6.5rem;
+        width: 6.5rem;
+    }
+
+.item_option_footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+    .item_option_footer .button,
+    .item_option_footer label {
+        margin: 0;
+    }

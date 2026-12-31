@@ -26,6 +26,9 @@ Thumbs.db
 # Sponsor pictures uploaded through Add / Edit Sponsors - created on the server
 /events/*/images/sponsors/
 
+# Pictures of items for sale uploaded through Add-On Items - created on the server
+/events/*/images/items/
+
 # Banner images uploaded through Edit Event Settings - created on the server
 /events/*/images/banners/banner_*
 

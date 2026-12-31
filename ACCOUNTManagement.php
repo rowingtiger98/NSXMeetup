@@ -28,6 +28,7 @@
                                ['download_labels_csv', 'Lanyard Labels', 'fa-id-badge']],
       'Registration Setup' => [['edit_registration_types', 'Registration Types', 'fa-list'],
                                ['edit_form_questions', 'Form Questions', 'fa-clipboard-list'],
+                               ['edit_items_for_sale', 'Add-On Items', 'fa-shopping-bag'],
                                ['edit_event_payments', 'Payment Options', 'fa-credit-card']],
       'Event Page'         => [['edit_event_settings', 'Event Settings', 'fa-cog'],
                                ['edit_weekend_events', 'Agenda Events', 'fa-calendar-alt'],
