@@ -378,7 +378,7 @@ function StoreItemOrder(PDO $pdo, $event_id, $participant_id, array $lines) {
 /* ************************************************************************ */
 /* Function:    ItemOrders                                                  */
 /* Description: What the participants ordered.                              */
-/* Returns:     array of ['participant_id', 'description' (plain text, e.g. */
+/* Returns:     array of ['id', 'participant_id', 'description' (text, e.g. */
 /*              "2 x Event T-Shirt (Size: Large)"), 'cents' (the line's     */
 /*              total), 'paid', 'method']                                   */
 /* ************************************************************************ */
@@ -396,6 +396,7 @@ function ItemOrders(PDO $pdo, $event_id, array $participant_ids) {
             $answers[] = $answer['label'].': '.trim(preg_replace('/\s+/u', ' ', $answer['value']));
         }
         $orders[] = [
+            'id'             => (int)$row['ORDER_ID'],
             'participant_id' => (int)$row['Participant_ID'],
             'description'    => (int)$row['ORDER_Quantity'].' x '.$row['ORDER_Item_Name'].($answers ? ' ('.implode('; ', $answers).')' : ''),
             'cents'          => (int)$row['ORDER_Quantity'] * (int)$row['ORDER_Unit_Price_Cents'],

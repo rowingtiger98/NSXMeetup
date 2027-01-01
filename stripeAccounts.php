@@ -191,7 +191,7 @@ function RenderStripeConnect(PDO $pdo, array $event, $user_id) {
         $row = RefreshStripeAccount($pdo, $row);
         $mine = ((int)$row['NSX_User_ID'] === (int)$user_id);
         list($label, $class, $text) = [
-            'ready'   => ['Ready', 'status_paid', 'Card payments for this event will go straight to this account.'],
+            'ready'   => ['Ready', 'status_paid', 'Card payments for this event go straight to this account. To refund one, use your Stripe dashboard - a full refund marks the registration not paid here.'],
             'started' => ['Not finished', 'status_awaiting', 'The Stripe sign-up hasn\'t been finished.'],
             'needs'   => ['Needs more information', 'status_no_method', 'Stripe needs something more before this account can take payments.'],
             'review'  => ['Being checked', 'status_awaiting', 'Stripe is checking the details that were entered. This is often quick, but can take a few days.'],
@@ -227,7 +227,10 @@ function RenderStripeConnect(PDO $pdo, array $event, $user_id) {
         $output_html .= '<p class="payment_method_field_help">You\'ll go to Stripe\'s site to sign up, and enter your bank and identity details there. NSX Meetup never sees them. '
                        .'It takes about 10 minutes. If you\'ve been logged out of NSX Meetup when you come back, log in and open Payment Options again.</p>';
     }
-    // Take this line out when card payments are on the checkout page (EnabledPaymentMethods in paymentMethods.php)
-    $output_html .= '<p><strong>Card payments aren\'t on the checkout page yet.</strong> You can connect an account now, ready for when they are.</p>';
+    require_once __DIR__ . '/stripePayments.php';
+    $problem = StripePaymentsProblem($pdo, $event);
+    if ($problem !== '') {
+        $output_html .= '<p><strong>Card payments aren\'t on the checkout page yet:</strong> '.$h($problem).'.</p>';
+    }
     return $output_html.'<div id="stripe_messages" role="status"></div>';
 }

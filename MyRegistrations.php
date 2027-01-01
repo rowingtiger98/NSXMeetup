@@ -428,16 +428,7 @@ function SaveMyRegistration() {
 /*              already paid, how much to collect or refund.                */
 /* ************************************************************************ */
 function MyRegistrationNotifyOrganizers(array $event, array $current, array $edit, array $changes) {
-    $recipients = [];
-    foreach (['EVENT_Primary_Email_Contact', 'EVENT_Secondary_Email_Contact'] as $column) {
-        $list = json_decode((string)($event[$column] ?? ''), true);
-        $list = is_array($list) ? $list : preg_split('/[\s,;]+/', (string)($event[$column] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
-        foreach ($list as $email) {
-            if (is_string($email) && filter_var(trim($email), FILTER_VALIDATE_EMAIL)) {
-                $recipients[strtolower(trim($email))] = trim($email);
-            }
-        }
-    }
+    $recipients = EventContactEmails($event);
     if (!$recipients) {
         error_log('MyRegistrationNotifyOrganizers: event '.$event['EVENT_ID'].' has no contact email - participant '.$current['Participant_ID'].' changed their registration');
         return;

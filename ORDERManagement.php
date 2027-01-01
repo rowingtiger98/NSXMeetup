@@ -20,6 +20,7 @@
 /*-------------------------------------------------------------*/
 require_once __DIR__ . '/eventAdmin.php';
 require_once __DIR__ . '/itemOrders.php';         // ItemTablesReady(), ItemOptions(), ItemMoney(), ITEM_OPTION_TYPES
+require_once __DIR__ . '/stripePayments.php';  // EndStripePayments()
 require_once __DIR__ . '/paymentMethods.php';     // PAYMENT_METHODS
 require_once __DIR__ . '/registrantHistory.php';  // AppendRegistrantHistory()
 
@@ -220,6 +221,9 @@ function SetAddonOrderPaid() {
     $order = array_column(AddonOrders($pdo, $event['EVENT_ID']), null, 'participant_id')[$participant_id] ?? null;
     if (!$order) {
         EventAdminRespond('Fail', ['That order could not be found. Reload the page and try again.']);
+    }
+    if ($paid && EndStripePayments($pdo, $event['EVENT_ID'], [$participant_id]) === 'paid') {  // so they can't pay twice
+        EventAdminRespond('Fail', ['They just paid by card, and it has been recorded. Reload the page to see it.']);
     }
     try {
         $pdo->prepare('UPDATE nsx_meetup_addon_item_orders SET ORDER_Paid = ? WHERE EVENT_ID = ? AND Participant_ID = ?')->execute([$paid, (int)$event['EVENT_ID'], $participant_id]);

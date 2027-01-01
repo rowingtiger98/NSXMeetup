@@ -8,8 +8,8 @@
 /*  registration type and balance due, priced on the server)   */
 /*  and remembers them in the session; this page lists what    */
 /*  they owe and a section for each payment method the event   */
-/*  has turned on (paymentMethods.php). The payment sections   */
-/*  are placeholders until each method is built out.           */
+/*  has turned on (paymentMethods.php). Paying by card happens on  */
+/*  Stripe's site (stripePayments.php).                        */
 /*                                                             */
 /*-------------------------------------------------------------*/
 require_once __DIR__ . '/SessionBootstrap.php';
@@ -17,6 +17,7 @@ require_once __DIR__ . '/databaseFunctions.php';
 require_once __DIR__ . '/paymentMethods.php';
 require_once __DIR__ . '/registrantHistory.php';
 require_once __DIR__ . '/itemOrders.php';  // ItemOrders(), DeleteItemOrders() - add-on items
+require_once __DIR__ . '/stripePayments.php';  // paying by card
 app_session_start();
 
 $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
@@ -39,6 +40,7 @@ if ($event && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') 
         header('Location: event_checkout.php?event_id='.(int)$event['EVENT_ID']);
         exit();
     }
+    EndCheckoutCardPayment($event);
     RemoveUnpaidCheckoutParticipants($event);
     header('Location: register_all.php?event_id='.(int)$event['EVENT_ID'].'&restore=1');
     exit();
@@ -50,11 +52,24 @@ if ($event && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') 
 if ($event && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'complete_registration') {
     $method = $_POST['payment_method'] ?? '';
     if (app_csrf_valid($_POST['csrf_token'] ?? null) && is_string($method) && PledgeablePaymentMethod($event, $method)) {
+        EndCheckoutCardPayment($event);
         RecordCheckoutPaymentMethod($event, $method);
         $_SESSION['checkout_confirmation_email'][(int)$event['EVENT_ID']] = true;
     }
     header('Location: event_checkout.php?event_id='.(int)$event['EVENT_ID']);
     exit();
+}
+
+/* Back from Stripe's payment page: record the payment now, if Stripe hasn't told us about it yet */
+$card_message = $_SESSION['checkout_card_message'][(int)($event['EVENT_ID'] ?? 0)] ?? '';
+unset($_SESSION['checkout_card_message'][(int)($event['EVENT_ID'] ?? 0)]);
+$card_waiting = false;
+if ($event && $_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['card'] ?? '') === 'done') {
+    $card_waiting = CheckStripePayments(Create_SQL_PHP_DataObject(DB_NAME), $event['EVENT_ID'], $_SESSION['checkout_participants'][(int)$event['EVENT_ID']] ?? []) === 'unknown';
+}
+$pay_by_card = $event && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'pay_by_card' && app_csrf_valid($_POST['csrf_token'] ?? null);
+if ($pay_by_card) {
+    EndCheckoutCardPayment($event);  // one opened before, perhaps for a different amount
 }
 
 $event_name = $event ? $event['EVENT_Name'] : 'Event';
@@ -71,7 +86,7 @@ $checkout_ids = $event ? array_map('intval', $_SESSION['checkout_participants'][
 if ($checkout_ids) {
     $pdo = Create_SQL_PHP_DataObject(DB_NAME);
     $placeholders = implode(',', array_fill(0, count($checkout_ids), '?'));
-    $stmt = $pdo->prepare('SELECT p.Participant_ID, p.Participant_Name, p.Participant_Balance_Due, p.Participant_Balance_Paid, p.Participant_Payment_Method, p.Participant_Events_Attending, r.REGTYPE_Name, r.REGTYPE_Cost
+    $stmt = $pdo->prepare('SELECT p.Participant_ID, p.Participant_Name, p.Participant_Email, p.Participant_Balance_Due, p.Participant_Balance_Paid, p.Participant_Payment_Method, p.Participant_Events_Attending, r.REGTYPE_Name, r.REGTYPE_Cost
                            FROM nsx_meetup_participants p
                            LEFT JOIN nsx_meetup_registration_types r ON r.REGTYPE_ID = p.Participant_Registration_Type
                            WHERE p.Participant_ID IN ('.$placeholders.') AND p.Event_ID = ?
@@ -103,6 +118,18 @@ if ($checkout_ids) {
     $processing_fee = ProcessingFeeCents($total_due, $event['EVENT_Processing_Percentage']);
     $total_due += $processing_fee;
 }
+/* Pay by Card: off to Stripe's payment page, for the total worked out above */
+if ($event && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'pay_by_card') {
+    $address = null;
+    if ($pay_by_card && $total_due > 0 && isset($payment_methods['stripe'])) {
+        $address = StartStripePayment(Create_SQL_PHP_DataObject(DB_NAME), $event, $registrants, $item_orders, $processing_fee, $total_due);
+    }
+    if ($address === null && $total_due > 0) {
+        $_SESSION['checkout_card_message'][(int)$event['EVENT_ID']] = 'The card payment page couldn\'t be opened, and you haven\'t been charged. Please try again in a few minutes, or contact the event organizers.';
+    }
+    header('Location: '.($address ?? 'event_checkout.php?event_id='.(int)$event['EVENT_ID']), true, 303);
+    exit();
+}
 $format_cents = function ($cents) { return '$'.number_format($cents / 100, 2); };
 
 /* After Complete Registration: every unpaid registrant has agreed to the same method */
@@ -132,6 +159,33 @@ if ($pledged_method && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     $send_email = !empty($_SESSION['checkout_confirmation_email'][$event_id_key]);
     unset($_SESSION['checkout_confirmation_email'][$event_id_key]);
     $confirmation = BuildConfirmationPage($checkout_ids[0], $checkout_ids[1] ?? '', $event_id_key, 'yes', 'no', 'no', $send_email);
+}
+
+/* Everything's paid, by card: the same confirmation */
+$card_paid = ($registrants && $total_due <= 0) ? StripePaidCents(Create_SQL_PHP_DataObject(DB_NAME), $event['EVENT_ID'], $checkout_ids) : 0;
+if ($card_paid > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    require_once __DIR__.'/GENERALFunctions.php';
+    $confirmation = BuildConfirmationPage($checkout_ids[0], $checkout_ids[1] ?? '', (int)$event['EVENT_ID'], 'yes', 'no', 'no', false);
+}
+
+/* ************************************************************************ */
+/* Function:    EndCheckoutCardPayment                                      */
+/* Description: Closes any card payment page this browser session opened    */
+/*              for the event, so an old total can't be paid after a        */
+/*              change. If it turns out to have been paid already, or       */
+/*              Stripe can't say, goes back to the checkout page instead.   */
+/* ************************************************************************ */
+function EndCheckoutCardPayment(array $event) {
+    $event_id = (int)$event['EVENT_ID'];
+    $state = EndStripePayments(Create_SQL_PHP_DataObject(DB_NAME), $event_id, $_SESSION['checkout_participants'][$event_id] ?? []);
+    if ($state === 'none') {
+        return;
+    }
+    if ($state === 'unknown') {
+        $_SESSION['checkout_card_message'][$event_id] = 'We couldn\'t check on the card payment page you opened earlier. If you\'ve already paid, please don\'t pay again. Otherwise, try again in a few minutes.';
+    }
+    header('Location: event_checkout.php?event_id='.$event_id, true, 303);
+    exit();
 }
 
 /* ************************************************************************ */
@@ -333,6 +387,16 @@ function RemoveUnpaidCheckoutParticipants(array $event) {
                         <p>We couldn't find a registration to pay for. Please <a href="register_all.php?event_id=<?php echo (int)$event['EVENT_ID']; ?>">register for the event</a> first.
                         If you've already registered, please contact the event organizers about your payment.</p>
 
+                    <?php } elseif ($card_paid > 0) { ?>
+                        <!-- Paid by card: the registration confirmation -->
+                        <div id="event_registration_results_text"><?php echo $confirmation[0] ?? ''; ?></div>
+                        <p class="checkout_pending" id="checkout_card_paid">Thank you! Your card payment of <?php echo $format_cents($card_paid); ?> was received, and your registration is complete. We've emailed you a copy.</p>
+                        <div id="event_registration_container"><?php echo $confirmation[1] ?? ''; ?></div>
+
+                    <?php } elseif ($total_due > 0 && $card_waiting) { ?>
+                        <p class="checkout_pending" id="checkout_card_waiting">We're still waiting for Stripe to confirm your payment. Please don't pay again.
+                        <a href="event_checkout.php?event_id=<?php echo (int)$event['EVENT_ID']; ?>&amp;card=done">Check again</a> in a minute. You'll also get an email once it's confirmed.</p>
+
                     <?php } elseif ($total_due <= 0) { ?>
                         <p>Thank you - there is nothing left to pay for this registration.</p>
 
@@ -344,6 +408,7 @@ function RemoveUnpaidCheckoutParticipants(array $event) {
                         <div id="event_registration_container"><?php echo $confirmation[1]; ?></div>
 
                     <?php } else { ?>
+                        <?php if ($card_message !== '') { ?><p class="checkout_pending" id="checkout_card_message" role="alert"><?php echo $h($card_message); ?></p><?php } ?>
                         <div class="row gtr-uniform checkout_layout">
                             <div class="col-5 col-12-medium">
                                 <h3>Order Summary</h3>
@@ -404,10 +469,12 @@ function RemoveUnpaidCheckoutParticipants(array $event) {
                                     <div id="checkout_payment_<?php echo $method; ?>" class="checkout_payment_method<?php echo $only_one ? ' selected' : ''; ?>" payment_method="<?php echo $method; ?>">
                                         <div class="checkout_payment_header">
                                             <input type="checkbox" id="checkout_payment_<?php echo $method; ?>_select" class="checkout_payment_select" drawer="checkout_payment_<?php echo $method; ?>_drawer" aria-controls="checkout_payment_<?php echo $method; ?>_drawer" aria-expanded="<?php echo $only_one ? 'true' : 'false'; ?>"<?php echo $only_one ? ' checked' : ''; ?>>
-                                            <label for="checkout_payment_<?php echo $method; ?>_select">Pay with <?php echo $h($name); ?></label>
+                                            <label for="checkout_payment_<?php echo $method; ?>_select">Pay with <?php echo $h($method === 'stripe' ? 'Card' : $name); ?></label>
                                         </div>
                                         <div id="checkout_payment_<?php echo $method; ?>_drawer" class="checkout_payment_drawer"<?php echo $only_one ? '' : ' style="display:none;"'; ?>>
-                                            <?php if (isset(HANDLE_PAYMENT_METHODS[$method]) && HandlePaymentReady($event, $method)) { ?>
+                                            <?php if ($method === 'stripe') { ?>
+                                                <?php echo RenderStripePayment($event, $total_due); ?>
+                                            <?php } elseif (isset(HANDLE_PAYMENT_METHODS[$method]) && HandlePaymentReady($event, $method)) { ?>
                                                 <?php echo RenderHandlePayment($method, $event, $total_due, $registrants); ?>
                                             <?php } else { ?>
                                                 <p>The <?php echo $h($name); ?> payment options will go here.</p>

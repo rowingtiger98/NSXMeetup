@@ -32,3 +32,8 @@ const RECAPTCHA_SECRET_KEY = 'change-me';
 // sk_test_... for testing, sk_live_... for real payments. Leave empty for no card payments.
 // https://dashboard.stripe.com/apikeys
 const STRIPE_SECRET_KEY = '';
+
+// Proves that messages to stripeWebhook.php come from Stripe. Shown (whsec_...) when you add
+// the webhook endpoint in the Stripe dashboard, for events from "Connected accounts".
+// Test mode and live mode each have their own.
+const STRIPE_WEBHOOK_SECRET = '';

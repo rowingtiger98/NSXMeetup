@@ -14,6 +14,7 @@ require_once __DIR__ . '/eventAdmin.php';
 require_once __DIR__ . '/paymentMethods.php';  // PrepayOptions() / ChosenPrepayOptions() for the balance
 require_once __DIR__ . '/registrantHistory.php';  // AppendRegistrantHistory() - Participant_Reg_History
 require_once __DIR__ . '/itemOrders.php';         // ItemOrders() / DeleteItemOrders() - add-on items
+require_once __DIR__ . '/stripePayments.php';     // EndStripePayments()
 require_once __DIR__ . '/registrantEdit.php';     // RegistrantApplyEdit() / RegistrantStoreEdit(), US_STATES
 
 app_session_start();
@@ -154,6 +155,13 @@ function DeleteRegistrant() {
         ]);
     }
     $delete_ids = $passenger ? [$participant_id, (int)$passenger['Participant_ID']] : [$participant_id];
+
+    // They could be on Stripe's payment page right now
+    $card = EndStripePayments($pdo, $event['EVENT_ID'], $delete_ids);
+    if ($card !== 'none') {
+        EventAdminRespond('Fail', [$card === 'paid' ? 'They just paid by card, so nothing was deleted. Reload the page to see the payment.'
+                                                    : 'They may be paying by card right now, and Stripe couldn\'t be reached to stop it. Please try again in a few minutes.']);
+    }
 
     $item_orders = ItemOrders($pdo, $event['EVENT_ID'], $delete_ids);
 
@@ -296,6 +304,9 @@ function SetRegistrantPaid() {
     RegistrantCheckCSRF();
     $participant_id = RegistrantPostedParticipant($event);
     $paid = (($_POST['paid'] ?? '') === '1') ? 1 : 0;
+    if ($paid && EndStripePayments($pdo, $event['EVENT_ID'], [$participant_id]) === 'paid') {  // so they can't pay twice
+        EventAdminRespond('Fail', ['They just paid by card, and it has been recorded. Reload the page to see it.']);
+    }
 
     $stmt = $pdo->prepare('SELECT * FROM nsx_meetup_participants WHERE Participant_ID = ?');
     $stmt->execute([$participant_id]);

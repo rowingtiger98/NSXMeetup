@@ -111,17 +111,20 @@ function HandlePaymentReady(array $event, $method) {
 
 /* ************************************************************************ */
 /* Function:    EnabledPaymentMethods                                       */
-/* Description: The payment methods turned on for an event.                 */
+/* Description: The payment methods turned on for an event, and ready.      */
 /* Inputs:      $event - the event row from nsx_meetup_events.              */
 /* Returns:     array - id => name, in PAYMENT_METHODS order                */
 /* ************************************************************************ */
 function EnabledPaymentMethods(array $event) {
     $enabled = [];
     foreach (PAYMENT_METHODS as $method => $info) {
-        if ($method === 'stripe') {
-            continue;  // not on the checkout page yet - admins can connect their account (stripeAccounts.php)
-        }
         if (!empty($event[$info['column']])) {
+            if ($method === 'stripe') {  // only once the event's Stripe account can take payments
+                require_once __DIR__ . '/stripePayments.php';
+                if (!StripeCheckoutReady(Create_SQL_PHP_DataObject(DB_NAME), $event)) {
+                    continue;
+                }
+            }
             $enabled[$method] = $info['name'];
         }
     }
@@ -227,6 +230,25 @@ function ProcessingFeeCents($subtotal_cents, $percent) {
 /* The percentage for labels, e.g. 3 -> "3%", 2.90 -> "2.9%" */
 function FormatPercent($percent) {
     return rtrim(rtrim(number_format((float)$percent, 2, '.', ''), '0'), '.').'%';
+}
+
+/* ************************************************************************ */
+/* Function:    EventContactEmails                                          */
+/* Description: The event's primary and secondary contacts.                 */
+/* Returns:     array of email addresses                                    */
+/* ************************************************************************ */
+function EventContactEmails(array $event) {
+    $recipients = [];
+    foreach (['EVENT_Primary_Email_Contact', 'EVENT_Secondary_Email_Contact'] as $column) {
+        $list = json_decode((string)($event[$column] ?? ''), true);
+        $list = is_array($list) ? $list : preg_split('/[\s,;]+/', (string)($event[$column] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
+        foreach ($list as $email) {
+            if (is_string($email) && filter_var(trim($email), FILTER_VALIDATE_EMAIL)) {
+                $recipients[strtolower(trim($email))] = trim($email);
+            }
+        }
+    }
+    return array_values($recipients);
 }
 
 /* ************************************************************************ */

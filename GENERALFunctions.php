@@ -4,6 +4,7 @@
     require_once __DIR__ . '/paymentMethods.php';
     require_once __DIR__ . '/eventImages.php';  // ExperienceBannerURL()
     require_once __DIR__ . '/itemOrders.php';   // ItemCheckOrder(), StoreItemOrder(), ItemOrders() - add-on items
+    require_once __DIR__ . '/stripePayments.php';  // StripePaidCents() - card payments
 
     require_once __DIR__ . '/endpointGuard.php';  // EndpointDispatch() - only the methods below, each for the callers it names
     const GENERAL_METHODS = [
@@ -448,6 +449,13 @@ function RenderPaymentInformation($driver1, $driver2, $event_id, $send_email = t
             $total_due = $total_due + $service_fee;                    
         }
 
+        /* Paid by card at checkout (stripePayments.php) */
+        $card_cents = StripePaidCents(Create_SQL_PHP_DataObject(DB_NAME), $event_id, [$driver1, $driver2]);
+        if ($card_cents > 0) {
+            $charges_html .= '<tr><td>Paid by card'.((float)$row['EVENT_Processing_Percentage'] > 0 ? ' (with processing fee)' : '').':</td>';
+            $charges_html .= '<td style="text-align:right;">$'.number_format($card_cents / 100, 2).'</td></tr>';
+        }
+
         $charges_html .= '<tr>';
         $charges_html .= '<td style="color:#ffcc00;">'.($anyone_paid ? 'Total Still Due for the event' : 'Total Due for the event').'</td>';
         $charges_html .= '<td style="text-align:right;color:#ffcc00;font-weight:700;">$'.number_format($total_due, 2).'</td>';
@@ -461,7 +469,7 @@ function RenderPaymentInformation($driver1, $driver2, $event_id, $send_email = t
             $still_owing = $still_owing ?: [$driver1_row];  // only items left to pay
             $output_html .= RenderPayLaterInstructions($pay_later, $row, $still_owing, (int)round($total_due * 100));
             $output_html .= '<h3>Charges Information</h3>';
-        } elseif ($row['EVENT_PayPal_Description'] != '') {
+        } elseif ($row['EVENT_PayPal_Description'] != '' && $total_due > 0) {
             $output_html = '<h3>Payment Instructions</h3>';
             $output_html .= $row['EVENT_PayPal_Description'];
             $output_html .= '<br>';
@@ -830,7 +838,11 @@ function SendRegistrationConfirmationEmail(array $event, array $people, array $a
     }
 
     $pay_later = (string)($people[0]['Participant_Payment_Method'] ?? '');
-    if (isset(PAYMENT_METHODS[$pay_later])) {
+    if ($pay_later === 'stripe') {
+        if (!array_filter($people, function ($person) { return empty($person['Participant_Balance_Paid']); })) {
+            $body .= '<p><b>Thank you! Your card payment was received, and your registration is complete.</b></p>';
+        }
+    } elseif (isset(PAYMENT_METHODS[$pay_later])) {
         $body .= '<p><b>Thank you! Your registration is saved, and you\'ve agreed to pay with '.$h(PAYMENT_METHODS[$pay_later]['name']).'. '
                 .'Your registration will be complete once the event organizers receive and confirm your payment.</b></p>';
     }
