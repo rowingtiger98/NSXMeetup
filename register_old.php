@@ -97,12 +97,7 @@ if(isset($_SESSION['login_user'])){
                             <?php if($event_data['EVENT_Collect_Payments']) { 
                                 $starting_balance = ($event_data['EVENT_Base_Fee'] > 0)? ($event_data['EVENT_Base_Fee'] * 100) : 0;
                             ?>
-                                <!-- Handle STRIPE Credit Card Processing if it is available -->
-                                <?php if($event_data['EVENT_Enable_Stripe_Processing']) { ?>
-                                    <a href="#" id="stripe_checkout_button" class="button primary fit" event_id="<?php echo $event_data['EVENT_ID']; ?>" event_name="<?php echo $event_data['EVENT_Name']; ?>" style="margin-top:1.0em;" sold_out="<?php echo ($event_data['EVENT_Sold_Out'])?"yes":"no"; ?>" reg_button_driver1_total=<?php echo $starting_balance; ?> reg_button_driver2_total=<?php echo $starting_balance; ?> guest_active="no"><?php echo ($event_data['EVENT_Sold_Out'])?"Join Waiting List":"Proceed to Checkout";?></a>
-                                <?php } else { ?>
-                                    <a href="#" id="main_register_button" class="button primary fit" event_id="<?php echo $event_data['EVENT_ID']; ?>" event_name="<?php echo $event_data['EVENT_Name']; ?>" style="margin-top:1.0em;" sold_out="<?php echo ($event_data['EVENT_Sold_Out'])?"yes":"no"; ?>" reg_button_driver1_total=<?php echo $starting_balance; ?> reg_button_driver2_total=<?php echo $starting_balance; ?> guest_active="no"><?php echo ($event_data['EVENT_Sold_Out'])?"Join Waiting List":"REGISTER";?></a>
-                                <?php } ?>
+                                <a href="#" id="main_register_button" class="button primary fit" event_id="<?php echo $event_data['EVENT_ID']; ?>" event_name="<?php echo $event_data['EVENT_Name']; ?>" style="margin-top:1.0em;" sold_out="<?php echo ($event_data['EVENT_Sold_Out'])?"yes":"no"; ?>" reg_button_driver1_total=<?php echo $starting_balance; ?> reg_button_driver2_total=<?php echo $starting_balance; ?> guest_active="no"><?php echo ($event_data['EVENT_Sold_Out'])?"Join Waiting List":"REGISTER";?></a>
                             <?php } else { ?>
                                 <a href="#" id="main_register_button" class="button primary fit" event_id="<?php echo $event_data['EVENT_ID']; ?>" event_name="<?php echo $event_data['EVENT_Name']; ?>" style="margin-top:1.0em;" sold_out="<?php echo ($event_data['EVENT_Sold_Out'])?"yes":"no"; ?>"><?php echo ($event_data['EVENT_Sold_Out'])?"Join Waiting List":"REGISTER";?></a>
                             <?php } ?>
@@ -201,11 +196,6 @@ if(isset($_SESSION['login_user'])){
                     main_register_button.onclick = RegisterForTheEvent;
                 }
 
-                const stripe_checkout_button = document.querySelector('[id="stripe_checkout_button"]')
-                if (stripe_checkout_button) {
-                    console.log("Activating the main resgister button.");
-                    stripe_checkout_button.onclick = ProcessStripeCheckOut;
-                }
                 
 				
 				// Attending choices Click Handler
